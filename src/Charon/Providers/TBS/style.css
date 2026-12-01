@@ -1,0 +1,44 @@
+html, body {
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  overflow: hidden !important;
+  background: #000 !important;
+  cursor: none !important;
+}
+
+*:has(video) {
+  transform: none !important;
+  contain: none !important;
+}
+
+video, video.top-player-video-element {
+  position: fixed !important;
+  inset: 0 !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  margin: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: fill !important;
+  z-index: 2147483647 !important;
+  background: #000 !important;
+  cursor: none !important;
+  opacity: 1 !important;
+}
+
+header, footer, nav,
+.video-detail,
+.video-ad,
+.videopage-react-app,
+.video-share-modal-wrapper,
+.tui-control-bar,
+.tui-control-bar__background,
+.tui-slate,
+#onetrust-consent-sdk {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

@@ -1,0 +1,8 @@
+{
+  "id": "tnt",
+  "name": "TNT (TVE)",
+  "groupTitle": "TNT (TVE)",
+  "enabled": true,
+  "loginUrl": "https://www.tntdrama.com/watchtnt",
+  "tuneScriptDelayMs": 1500
+}

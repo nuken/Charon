@@ -1,0 +1,8 @@
+{
+  "id": "disneynow",
+  "name": "DisneyNOW (TVE)",
+  "groupTitle": "DisneyNOW (TVE)",
+  "enabled": true,
+  "loginUrl": "https://disneynow.com/watch-live",
+  "tuneScriptDelayMs": 1500
+}

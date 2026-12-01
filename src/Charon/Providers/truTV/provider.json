@@ -1,0 +1,8 @@
+{
+  "id": "trutv",
+  "name": "truTV (TVE)",
+  "groupTitle": "truTV (TVE)",
+  "enabled": true,
+  "loginUrl": "https://www.trutv.com/watchtrutv",
+  "tuneScriptDelayMs": 1500
+}

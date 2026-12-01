@@ -27,7 +27,8 @@ public class ChannelSyncService
          providerId.Contains("cbs", StringComparison.OrdinalIgnoreCase) ||
          providerId.Contains("fox", StringComparison.OrdinalIgnoreCase) ||
          providerId.Contains("usa", StringComparison.OrdinalIgnoreCase) ||
-         providerId.Contains("espn", StringComparison.OrdinalIgnoreCase));
+         providerId.Contains("espn", StringComparison.OrdinalIgnoreCase) ||
+         providerId.Contains("disneynow", StringComparison.OrdinalIgnoreCase));
         		 
     public static async Task<(List<ProviderChannel> Channels, int MatchedCount)> ScanAndMatchAsync(
         CharonConfig config,
@@ -102,6 +103,7 @@ public class ChannelSyncService
 		bool isFox = provider.Manifest.Id.Contains("fox", StringComparison.OrdinalIgnoreCase);
 		bool isUsa = provider.Manifest.Id.Contains("usa", StringComparison.OrdinalIgnoreCase);
 		bool isEspn = provider.Manifest.Id.Contains("espn", StringComparison.OrdinalIgnoreCase);
+		bool isDisneyNow = provider.Manifest.Id.Contains("disneynow", StringComparison.OrdinalIgnoreCase);
 		string targetUrl = isSpectrum
             ? "https://watch.spectrum.net/guide"
             : isXfinity
@@ -128,6 +130,8 @@ public class ChannelSyncService
             ? "https://www.usanetwork.com/live"
 			: isEspn
             ? "https://www.espn.com/watch/"
+			: isDisneyNow
+            ? "https://disneynow.com/watch-live"
 			: "https://tv.youtube.com/live";
 
         int posX = config.WindowPlacement == WindowPlacementMode.VisibleDebug ? 80 : -3200;
@@ -473,12 +477,12 @@ public class ChannelSyncService
                 return [];
             }
 			else if (isEspn)
-        {
-            string espnJs = GetEspnScraperJs();
-            var deadline = DateTime.UtcNow.AddSeconds(30);
-
-            while (DateTime.UtcNow < deadline)
             {
+                string espnJs = GetEspnScraperJs();
+                var deadline = DateTime.UtcNow.AddSeconds(30);
+
+                while (DateTime.UtcNow < deadline)
+                {
                 statusCallback($"Step 1/2: Scraping ESPN Watch live channels via espn.com/watch...");
                 string? res = await EvaluateJsStringAsync(ws, 1, espnJs);
 
@@ -495,9 +499,35 @@ public class ChannelSyncService
                     }
                 }
                 await Task.Delay(1000);
+                }
+                return [];
+            } 
+		    else if (isDisneyNow)
+            {
+                string dnowJs = GetDisneyNowScraperJs();
+                var deadline = DateTime.UtcNow.AddSeconds(25);
+
+                while (DateTime.UtcNow < deadline)
+                {
+                    statusCallback($"Step 1/2: Scraping DisneyNOW live channels via disneynow.com/watch-live...");
+                    string? res = await EvaluateJsStringAsync(ws, 1, dnowJs);
+
+                    if (!string.IsNullOrWhiteSpace(res))
+                    {
+                        if (res.StartsWith("{\"status\":", StringComparison.Ordinal))
+                        {
+                            log($"[Sync] {res}");
+                        }
+                        else if (res.StartsWith("[", StringComparison.Ordinal) && res != "[]")
+                        {
+                            var parsed = ProviderManager.ParseChannelsJson(res);
+                            if (parsed.Count > 0) return parsed;
+                        }
+                    }
+                    await Task.Delay(1000);
+                }
+                return [];
             }
-            return [];
-        }
 			else
             {
                 // YouTube TV: Wait for <ytu-epg-row> data models to mount and auto-scroll #id-bottom-main-content
@@ -1762,6 +1792,91 @@ public class ChannelSyncService
               Url: fullUrl,
               IsHidden: !coreLinear.has(name)
             });
+          }
+
+          return JSON.stringify(results);
+        })()
+        """;
+		
+		private static string GetDisneyNowScraperJs() => """
+        (() => {
+          if (!location.hostname.includes('disneynow.com')) {
+            return JSON.stringify({ status: 'waiting_for_page', url: location.href });
+          }
+
+          const titleMap = {
+            '004': 'Disney Channel',
+            '008': 'Disney Junior',
+            '009': 'Disney XD',
+            'disney-channel': 'Disney Channel',
+            'disney-junior': 'Disney Junior',
+            'disney-jr': 'Disney Junior',
+            'disney-xd': 'Disney XD'
+          };
+
+          const results = [];
+          const seen = new Set();
+          let chNum = 330;
+
+          // 1. Primary: Read live anchor links from .watchLive__channelSelector-wrapper
+          const links = Array.from(document.querySelectorAll('a[href*="/watch-live?brand="]'));
+          for (const a of links) {
+            const href = (a.getAttribute('href') || '').trim();
+            if (!href) continue;
+
+            const brandMatch = href.match(/[?&]brand=([^&]+)/i);
+            const brand = brandMatch ? brandMatch[1].trim() : '';
+            const aria = (a.getAttribute('aria-label') || '').trim().toLowerCase();
+            const rawText = (a.textContent || '').trim();
+
+            const name = titleMap[brand] || titleMap[aria] || rawText || (brand ? `Disney (${brand})` : '');
+            const key = brand || aria || name.toLowerCase();
+            if (!name || seen.has(key)) continue;
+            seen.add(key);
+
+            const fullUrl = href.startsWith('http') ? href : `https://disneynow.com${href}`;
+            const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+            results.push({
+              Id: `dnow-${slug}`,
+              Name: name,
+              ChannelNumber: String(chNum++),
+              StationId: '',
+              Url: fullUrl,
+              IsHidden: false
+            });
+          }
+
+          // 2. Fallback: Read channelLinks from window['__disney-now__'] if DOM links haven't mounted yet
+          if (results.length === 0) {
+            const menuItems = window['__disney-now__']?.page?.content?.shell?.channelLinks?.[0]?.items || [];
+            for (const item of menuItems) {
+              const href = item?.link?.value || '';
+              if (!href.includes('/watch-live?brand=')) continue;
+
+              const brandMatch = href.match(/[?&]brand=([^&]+)/i);
+              const brand = brandMatch ? brandMatch[1].trim() : '';
+              const name = titleMap[brand] || (item.title || '').trim();
+              const key = brand || name.toLowerCase();
+              if (!name || seen.has(key)) continue;
+              seen.add(key);
+
+              const fullUrl = href.startsWith('http') ? href : `https://disneynow.com${href}`;
+              const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+              results.push({
+                Id: `dnow-${slug}`,
+                Name: name,
+                ChannelNumber: String(chNum++),
+                StationId: '',
+                Url: fullUrl,
+                IsHidden: false
+              });
+            }
+          }
+
+          if (results.length === 0) {
+            return JSON.stringify({ status: 'waiting_for_disneynow_channels', url: location.href });
           }
 
           return JSON.stringify(results);

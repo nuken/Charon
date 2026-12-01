@@ -1,0 +1,8 @@
+{
+  "id": "tbs",
+  "name": "TBS (TVE)",
+  "groupTitle": "TBS (TVE)",
+  "enabled": true,
+  "loginUrl": "https://www.tbs.com/watchtbs",
+  "tuneScriptDelayMs": 1500
+}

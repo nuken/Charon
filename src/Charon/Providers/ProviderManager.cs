@@ -80,6 +80,10 @@ public class ProviderManager
 		string defaultCbsDir = Path.Combine(_providersRoot, "CBS");
 		string defaultFoxDir = Path.Combine(_providersRoot, "FOX");
 		string defaultEspnDir = Path.Combine(_providersRoot, "ESPN");
+		string defaultTbsDir = Path.Combine(_providersRoot, "TBS");
+        string defaultTntDir = Path.Combine(_providersRoot, "TNT");
+        string defaultTruTvDir = Path.Combine(_providersRoot, "truTV");
+		string defaultDisneyNowDir = Path.Combine(_providersRoot, "DisneyNOW");
         		
         Directory.CreateDirectory(defaultYttvDir);
         Directory.CreateDirectory(defaultSpectrumDir);
@@ -99,6 +103,10 @@ public class ProviderManager
 		Directory.CreateDirectory(defaultCbsDir);
 		Directory.CreateDirectory(defaultFoxDir);
 		Directory.CreateDirectory(defaultEspnDir);
+		Directory.CreateDirectory(defaultTbsDir);
+		Directory.CreateDirectory(defaultTntDir);
+		Directory.CreateDirectory(defaultTruTvDir);
+		Directory.CreateDirectory(defaultDisneyNowDir);
 		
         // If someone placed channels.json directly in Providers\ root instead of Providers\YouTubeTV\, move/copy it into Providers\YouTubeTV\
         string rootChannelsFile = Path.Combine(_providersRoot, "channels.json");
@@ -138,6 +146,11 @@ public class ProviderManager
 		bool isCbs = folderName.Equals("CBS", StringComparison.OrdinalIgnoreCase);
 		bool isFox = folderName.Equals("FOX", StringComparison.OrdinalIgnoreCase);
 		bool isEspn = folderName.Equals("ESPN", StringComparison.OrdinalIgnoreCase);
+		bool isDisneyNow = folderName.Equals("DisneyNOW", StringComparison.OrdinalIgnoreCase);
+		bool isTbs = folderName.Equals("TBS", StringComparison.OrdinalIgnoreCase);
+        bool isTnt = folderName.Equals("TNT", StringComparison.OrdinalIgnoreCase);
+        bool isTruTv = folderName.Equals("truTV", StringComparison.OrdinalIgnoreCase);
+        bool isTurner = isTbs || isTnt || isTruTv;
 
         string manifestPath = Path.Combine(dir, "provider.json");
         string altManifestPath = Path.Combine(dir, "manifest.json");
@@ -157,12 +170,16 @@ public class ProviderManager
             : isAetv ? "A&E (TVE)"
             : isLifetime ? "Lifetime (TVE)"
 			: isUsa ? "USA Network (TVE)"
+			: isTbs ? "TBS (TVE)"
+            : isTnt ? "TNT (TVE)"
+            : isTruTv ? "truTV (TVE)"
 			: isHulu ? "Hulu + Live TV"
 			: isFubo ? "Fubo"
 			: isAbc ? "ABC / FX / NatGeo (TVE)"
 			: isCbs ? "CBS (TVE)"
 			: isFox ? "FOX One (TVE)"
 			: isEspn ? "ESPN (TVE)"
+			: isDisneyNow ? "DisneyNOW (TVE)"
 			: folderName;
 			
         string defaultLoginUrl = isSpectrum
@@ -187,6 +204,12 @@ public class ProviderManager
             ? "https://play.mylifetime.com/live"
 			: isUsa
             ? "https://www.usanetwork.com/live"
+			: isTbs
+            ? "https://www.tbs.com/watchtbs"
+            : isTnt
+            ? "https://www.tntdrama.com/watchtnt"
+            : isTruTv
+            ? "https://www.trutv.com/watchtrutv"
 			: isHulu
             ? "https://www.hulu.com/live"
 			: isFubo
@@ -199,6 +222,8 @@ public class ProviderManager
             ? "https://www.fox.com/live/channels"
 			: isEspn
             ? "https://www.espn.com/watch/"
+			: isDisneyNow
+            ? "https://disneynow.com/watch-live"
             : "https://tv.youtube.com";
          int defaultDelayMs = isSpectrum || isSling || isPhilo || isHulu || isFubo ? 2000 : 1500;
 
@@ -614,6 +639,79 @@ public class ProviderManager
                     ]
                     """;
                 File.WriteAllText(channelsPath, foxDefaultChannels, new UTF8Encoding(false));
+            }
+			
+		else if (isTbs)
+            {
+                const string tbsDefaultChannels = """
+                    [
+                      {
+                        "id": "tbs-east",
+                        "name": "TBS (East)",
+                        "channelNumber": "310",
+                        "stationId": "58515",
+                        "url": "https://www.tbs.com/watchtbs/east",
+                        "isHidden": false
+                      },
+                      {
+                        "id": "tbs-west",
+                        "name": "TBS (West)",
+                        "channelNumber": "311",
+                        "stationId": "67890",
+                        "url": "https://www.tbs.com/watchtbs/west",
+                        "isHidden": true
+                      }
+                    ]
+                    """;
+                File.WriteAllText(channelsPath, tbsDefaultChannels, new UTF8Encoding(false));
+            }
+            else if (isTnt)
+            {
+                const string tntDefaultChannels = """
+                    [
+                      {
+                        "id": "tnt-east",
+                        "name": "TNT (East)",
+                        "channelNumber": "312",
+                        "stationId": "42642",
+                        "url": "https://www.tntdrama.com/watchtnt/east",
+                        "isHidden": false
+                      },
+                      {
+                        "id": "tnt-west",
+                        "name": "TNT (West)",
+                        "channelNumber": "313",
+                        "stationId": "61340",
+                        "url": "https://www.tntdrama.com/watchtnt/west",
+                        "isHidden": true
+                      }
+                    ]
+                    """;
+                File.WriteAllText(channelsPath, tntDefaultChannels, new UTF8Encoding(false));
+            }
+            else if (isTruTv)
+            {
+                const string truTvDefaultChannels = """
+                    [
+                      {
+                        "id": "trutv-east",
+                        "name": "truTV (East)",
+                        "channelNumber": "314",
+                        "stationId": "64490",
+                        "url": "https://www.trutv.com/watchtrutv/east",
+                        "isHidden": false
+                      },
+                      {
+                        "id": "trutv-west",
+                        "name": "truTV (West)",
+                        "channelNumber": "315",
+                        "stationId": "65717",
+                        "url": "https://www.trutv.com/watchtrutv/west",
+                        "isHidden": true
+                      }
+                    ]
+                    """;
+                File.WriteAllText(channelsPath, truTvDefaultChannels, new UTF8Encoding(false));
             }
             else
             {
@@ -3126,7 +3224,7 @@ public class ProviderManager
                 """;
             File.WriteAllText(tuneJsPath, aeTuneJs, new UTF8Encoding(false));
         }
-		if (isUsa)
+		else if (isUsa)
         {
             const string usaStyleCss = """
                 html, body {
@@ -3483,7 +3581,6 @@ public class ProviderManager
                 """;
             File.WriteAllText(tuneJsPath, usaTuneJs, new UTF8Encoding(false));
         }
-		
 		if (isEspn)
         {
             const string espnStyleCss = """
@@ -3673,6 +3770,374 @@ public class ProviderManager
                 """;
             File.WriteAllText(tuneJsPath, espnTuneJs, new UTF8Encoding(false));
         }
+		
+		if (isTurner)
+        {
+            const string turnerStyleCss = """
+                html, body {
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  width: 100vw !important;
+                  height: 100vh !important;
+                  overflow: hidden !important;
+                  background: #000 !important;
+                  cursor: none !important;
+                }
+
+                *:has(video) {
+                  transform: none !important;
+                  contain: none !important;
+                }
+
+                video, video.top-player-video-element {
+                  position: fixed !important;
+                  inset: 0 !important;
+                  top: 0 !important;
+                  left: 0 !important;
+                  width: 100vw !important;
+                  height: 100vh !important;
+                  margin: 0 !important;
+                  max-width: none !important;
+                  max-height: none !important;
+                  object-fit: fill !important;
+                  z-index: 2147483647 !important;
+                  background: #000 !important;
+                  cursor: none !important;
+                  opacity: 1 !important;
+                }
+
+                header, footer, nav,
+                .video-detail,
+                .video-ad,
+                .videopage-react-app,
+                .video-share-modal-wrapper,
+                .tui-control-bar,
+                .tui-control-bar__background,
+                .tui-slate,
+                #onetrust-consent-sdk {
+                  opacity: 0 !important;
+                  pointer-events: none !important;
+                }
+                """;
+            File.WriteAllText(styleCssPath, turnerStyleCss, new UTF8Encoding(false));
+
+            const string turnerTuneJs = """
+                (function () {
+                  try {
+                    const blockHeavyCodecs = (mimeType) => {
+                      if (typeof mimeType !== 'string') return false;
+                      return mimeType.toLowerCase().includes('av01');
+                    };
+                    if (window.MediaSource && !window.__charonCodecLocked) {
+                      window.__charonCodecLocked = true;
+                      const origIsTypeSupported = window.MediaSource.isTypeSupported.bind(window.MediaSource);
+                      window.MediaSource.isTypeSupported = function (mimeType) {
+                        if (blockHeavyCodecs(mimeType)) return false;
+                        return origIsTypeSupported(mimeType);
+                      };
+                    }
+                    if (window.HTMLMediaElement && !window.__charonCanPlayLocked) {
+                      window.__charonCanPlayLocked = true;
+                      const origCanPlayType = window.HTMLMediaElement.prototype.canPlayType;
+                      window.HTMLMediaElement.prototype.canPlayType = function (mimeType) {
+                        if (blockHeavyCodecs(mimeType)) return '';
+                        return origCanPlayType.call(this, mimeType);
+                      };
+                    }
+                    if (navigator.userActivation) {
+                      Object.defineProperty(navigator.userActivation, 'isActive', { get: () => true });
+                      Object.defineProperty(navigator.userActivation, 'hasBeenActive', { get: () => true });
+                    }
+                  } catch {}
+
+                  const findMainVideo = () =>
+                    document.querySelector('video.top-player-video-element') ||
+                    Array.from(document.querySelectorAll('video'))
+                      .sort((a, b) => (b.videoWidth * b.videoHeight) - (a.videoWidth * a.videoHeight))[0];
+
+                  const clickPlayIfNeeded = (v) => {
+                    const now = Date.now();
+                    if (now - (window.__charonTurnerPlayAt || 0) < 1500) return;
+
+                    const slateBtn = document.querySelector('.tui-start-slate, .tui-play-slate');
+                    const playBtn = document.querySelector('.tui-play[role="button"], [aria-label="Play"][role="button"]');
+
+                    if (slateBtn && getComputedStyle(slateBtn.parentElement || slateBtn).display !== 'none') {
+                      window.__charonTurnerPlayAt = now;
+                      slateBtn.click();
+                    } else if (playBtn) {
+                      window.__charonTurnerPlayAt = now;
+                      playBtn.click();
+                    }
+
+                    if (v) v.play().catch(() => {});
+                  };
+
+                  window.__charonIsPaused = () => {
+                    const v = findMainVideo();
+                    if (!v) return false;
+                    return v.paused;
+                  };
+
+                  const checkPlayer = () => {
+                    const v = findMainVideo();
+                    if (!v) return;
+
+                    if (v.paused || v.readyState < 2) {
+                      clickPlayIfNeeded(v);
+                    }
+
+                    if (!v.paused && (v.muted || v.volume === 0)) {
+                      const muteBtn = document.querySelector('.tui-volume__button[aria-label*="Unmute" i], [aria-label*="Unmute" i]');
+                      if (muteBtn) muteBtn.click();
+                      v.muted = false;
+                      v.volume = 1.0;
+                    } else if (!v.paused && v.volume < 1.0) {
+                      v.volume = 1.0;
+                    }
+
+                    // Jump to live edge once playing if a Seek to Live button is present
+                    if (!v.paused && !window.__charonTurnerLiveClicked) {
+                      const liveBtn = document.querySelector('[aria-label="Seek to Live"], .tui-live-button');
+                      if (liveBtn && getComputedStyle(liveBtn).display !== 'none') {
+                        window.__charonTurnerLiveClicked = true;
+                        liveBtn.click();
+                      }
+                    }
+
+                    if (!v.__charonStyled && !v.paused && v.readyState >= 2 && v.videoWidth > 0) {
+                      v.__charonStyled = true;
+                      v.style.cssText = [
+                        'background: black !important',
+                        'cursor: none !important',
+                        'display: block !important',
+                        'height: 100vh !important',
+                        'width: 100vw !important',
+                        'left: 0 !important',
+                        'top: 0 !important',
+                        'margin: 0 !important',
+                        'max-height: none !important',
+                        'max-width: none !important',
+                        'object-fit: fill !important',
+                        'position: fixed !important',
+                        'z-index: 2147483647 !important'
+                      ].join('; ');
+                    }
+                  };
+
+                  checkPlayer();
+                  if (window.__charonTunerActive) return;
+                  window.__charonTunerActive = true;
+                  setInterval(checkPlayer, 300);
+                })();
+                """;
+            File.WriteAllText(tuneJsPath, turnerTuneJs, new UTF8Encoding(false));
+        }
+		
+		if (isDisneyNow)
+        {
+            const string disneyNowStyleCss = """
+                html, body {
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  width: 100vw !important;
+                  height: 100vh !important;
+                  overflow: hidden !important;
+                  background: #000 !important;
+                  cursor: none !important;
+                }
+
+                /* Full-screen black curtain covering the channel selector & idle poster until playback starts */
+                html::after {
+                  content: "" !important;
+                  position: fixed !important;
+                  inset: 0 !important;
+                  width: 100vw !important;
+                  height: 100vh !important;
+                  background: #000 !important;
+                  z-index: 2147483647 !important;
+                  pointer-events: none !important;
+                }
+
+                html.charon-playing::after {
+                  display: none !important;
+                }
+
+                *:has(video) {
+                  transform: none !important;
+                  filter: none !important;
+                  perspective: none !important;
+                  will-change: auto !important;
+                  contain: none !important;
+                }
+
+                video, video#hivePlayer1 {
+                  position: fixed !important;
+                  inset: 0 !important;
+                  top: 0 !important;
+                  left: 0 !important;
+                  width: 100vw !important;
+                  height: 100vh !important;
+                  margin: 0 !important;
+                  max-width: none !important;
+                  max-height: none !important;
+                  object-fit: fill !important;
+                  z-index: 2147483646 !important;
+                  background: #000 !important;
+                  cursor: none !important;
+                  opacity: 1 !important;
+                }
+
+                /* Keep .overlay__container in layout with opacity: 0 so tune.js can click its play button */
+                .overlay__container {
+                  opacity: 0 !important;
+                }
+
+                .navigation__skipnav__container,
+                nav.navigation,
+                .watchLive__channelSelector-wrapper,
+                .watchLive__episodesWrapper,
+                footer.footer,
+                .page-background,
+                fitt-web-player-ui,
+                .DxcOverlay,
+                [class*="controls" i],
+                [class*="overlay" i]:not(.overlay__container):not(.overlay__button),
+                #onetrust-consent-sdk {
+                  opacity: 0 !important;
+                  pointer-events: none !important;
+                }
+                """;
+            File.WriteAllText(styleCssPath, disneyNowStyleCss, new UTF8Encoding(false));
+
+            const string disneyNowTuneJs = """
+                (function () {
+                  try {
+                    const blockHeavyCodecs = (mimeType) => {
+                      if (typeof mimeType !== 'string') return false;
+                      return mimeType.toLowerCase().includes('av01');
+                    };
+                    if (window.MediaSource && !window.__charonCodecLocked) {
+                      window.__charonCodecLocked = true;
+                      const origIsTypeSupported = window.MediaSource.isTypeSupported.bind(window.MediaSource);
+                      window.MediaSource.isTypeSupported = function (mimeType) {
+                        if (blockHeavyCodecs(mimeType)) return false;
+                        return origIsTypeSupported(mimeType);
+                      };
+                    }
+                    if (window.HTMLMediaElement && !window.__charonCanPlayLocked) {
+                      window.__charonCanPlayLocked = true;
+                      const origCanPlayType = window.HTMLMediaElement.prototype.canPlayType;
+                      window.HTMLMediaElement.prototype.canPlayType = function (mimeType) {
+                        if (blockHeavyCodecs(mimeType)) return '';
+                        return origCanPlayType.call(this, mimeType);
+                      };
+                    }
+                    if (navigator.userActivation) {
+                      Object.defineProperty(navigator.userActivation, 'isActive', { get: () => true });
+                      Object.defineProperty(navigator.userActivation, 'hasBeenActive', { get: () => true });
+                    }
+                  } catch {}
+
+                  const queryAllDeep = (selector, root = document) => {
+                    const results = Array.from(root.querySelectorAll(selector));
+                    for (const el of root.querySelectorAll('*')) {
+                      if (el.shadowRoot) results.push(...queryAllDeep(selector, el.shadowRoot));
+                    }
+                    return results;
+                  };
+
+                  const findMainVideo = () =>
+                    document.getElementById('hivePlayer1') ||
+                    queryAllDeep('video')
+                      .sort((a, b) => (b.videoWidth * b.videoHeight) - (a.videoWidth * a.videoHeight))[0];
+
+                  // DisneyNOW does not mount #hivePlayer1 until .overlay__button button is clicked
+                  const triggerPlayerMount = () => {
+                    const now = Date.now();
+                    if (now - (window.__charonDnowMountAt || 0) < 1500) return;
+
+                    const overlayBtn = document.querySelector('.overlay__button button, .overlay__container button');
+                    if (overlayBtn) {
+                      window.__charonDnowMountAt = now;
+                      overlayBtn.click();
+                    }
+                  };
+
+                  window.__charonIsPaused = () => {
+                    const v = findMainVideo();
+                    if (!v) return false;
+                    return v.paused;
+                  };
+
+                  const checkPlayer = () => {
+                    // Hide any Shadow DOM UI overlays once player mounts
+                    for (const ui of queryAllDeep('fitt-web-player-ui, .DxcOverlay, [class*="controls" i]')) {
+                      if (ui.tagName !== 'VIDEO' && !ui.querySelector?.('video') && ui.style) {
+                        ui.style.setProperty('opacity', '0', 'important');
+                        ui.style.setProperty('pointer-events', 'none', 'important');
+                      }
+                    }
+
+                    const v = findMainVideo();
+                    if (!v) {
+                      triggerPlayerMount();
+                      return;
+                    }
+
+                    // Pause any secondary/background <video> element so only hivePlayer1 plays audio
+                    for (const other of queryAllDeep('video')) {
+                      if (other !== v && !other.paused) {
+                        other.muted = true;
+                        try { other.pause(); } catch {}
+                      }
+                    }
+
+                    if (v.paused) {
+                      const playBtn = queryAllDeep('button[aria-label*="Play" i], button[title*="Play" i]')[0];
+                      if (playBtn) playBtn.click();
+                      v.play().catch(() => {});
+                    }
+
+                    if (!v.paused && (v.muted || v.volume === 0)) {
+                      const unmuteBtn = queryAllDeep('button[aria-label*="Unmute" i], button[title*="Unmute" i], button[aria-label*="Mute" i][aria-pressed="true"]')[0];
+                      if (unmuteBtn) unmuteBtn.click();
+                      v.muted = false;
+                      v.volume = 1.0;
+                    } else if (!v.paused && v.volume < 1.0) {
+                      v.volume = 1.0;
+                    }
+
+                    if (!v.__charonStyled && !v.paused && v.readyState >= 2 && v.videoWidth > 0 && v.currentTime > 0.2) {
+                      v.__charonStyled = true;
+                      document.documentElement.classList.add('charon-playing');
+                      v.style.cssText = [
+                        'background: black !important',
+                        'cursor: none !important',
+                        'display: block !important',
+                        'height: 100vh !important',
+                        'width: 100vw !important',
+                        'left: 0 !important',
+                        'top: 0 !important',
+                        'margin: 0 !important',
+                        'max-height: none !important',
+                        'max-width: none !important',
+                        'object-fit: fill !important',
+                        'opacity: 1 !important',
+                        'position: fixed !important',
+                        'z-index: 2147483646 !important'
+                      ].join('; ');
+                    }
+                  };
+
+                  checkPlayer();
+                  if (window.__charonTunerActive) return;
+                  window.__charonTunerActive = true;
+                  setInterval(checkPlayer, 300);
+                })();
+                """;
+            File.WriteAllText(tuneJsPath, disneyNowTuneJs, new UTF8Encoding(false));
+        }
 
         List<ProviderChannel> channels = [];
         try
@@ -3705,7 +4170,8 @@ public class ProviderManager
          providerId.Equals("cbs", StringComparison.OrdinalIgnoreCase) ||
          providerId.Equals("fox", StringComparison.OrdinalIgnoreCase) ||
          providerId.Equals("usa", StringComparison.OrdinalIgnoreCase) ||
-         providerId.Equals("espn", StringComparison.OrdinalIgnoreCase));
+         providerId.Equals("espn", StringComparison.OrdinalIgnoreCase) ||
+         providerId.Equals("disneynow", StringComparison.OrdinalIgnoreCase));
 		 
     public static List<ProviderChannel> ParseChannelsJson(string json)
     {

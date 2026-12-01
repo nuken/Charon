@@ -208,9 +208,13 @@ public sealed class SessionHealthService : IAsyncDisposable
                         bool isCbs = provider.Manifest.Id.Contains("cbs", StringComparison.OrdinalIgnoreCase);
                         bool isCnn = provider.Manifest.Id.Contains("cnn", StringComparison.OrdinalIgnoreCase);
                         bool isEspn = provider.Manifest.Id.Contains("espn", StringComparison.OrdinalIgnoreCase);
-                        bool isSpectrum = provider.Manifest.Id.Contains("spectrum", StringComparison.OrdinalIgnoreCase);
+                        bool isDisneyNow = provider.Manifest.Id.Contains("disneynow", StringComparison.OrdinalIgnoreCase);
+						bool isSpectrum = provider.Manifest.Id.Contains("spectrum", StringComparison.OrdinalIgnoreCase);
+                        bool isTurner = provider.Manifest.Id.Contains("tbs", StringComparison.OrdinalIgnoreCase) ||
+                                        provider.Manifest.Id.Contains("tnt", StringComparison.OrdinalIgnoreCase) ||
+                                        provider.Manifest.Id.Contains("trutv", StringComparison.OrdinalIgnoreCase);
 
-                        string espnChannelUrl = provider.Channels
+                        string firstVisibleUrl = provider.Channels
                             .FirstOrDefault(c => !c.IsHidden && !string.IsNullOrWhiteSpace(c.Url))?.Url
                             ?? provider.Manifest.LoginUrl;
 
@@ -218,14 +222,14 @@ public sealed class SessionHealthService : IAsyncDisposable
                             ? "https://www.cbs.com/live-tv/stream/tveverywhere/"
                             : isCnn
                                 ? "https://www.cnn.com/videos/live"
-                                : isEspn
-                                    ? espnChannelUrl
+                                : (isEspn || isTurner || isDisneyNow)
+                                    ? firstVisibleUrl
                                     : provider.Manifest.LoginUrl;
 
                         await SendCdpCommandAsync(activeWs, cmdId++, "Page.navigate", new { url = checkUrl }, ct);
 
                         string? json = null;
-                        if (isCnn || isCbs || isEspn || isSpectrum)
+                        if (isCnn || isCbs || isEspn || isSpectrum || isTurner || isDisneyNow)
                         {
                             // Give heavy TVE players & Spectrum's guide 4s to commit navigation before polling
                             await Task.Delay(TimeSpan.FromSeconds(4), ct);
@@ -248,7 +252,7 @@ public sealed class SessionHealthService : IAsyncDisposable
                             }
 
                             // Let live TVE streams actually run for 8s after [OK] so refreshed tokens/cookies settle before unloading
-                            if ((isCnn || isCbs || isEspn) &&
+                            if ((isCnn || isCbs || isEspn || isTurner || isDisneyNow) &&
                                 !string.IsNullOrWhiteSpace(json) &&
                                 json.Contains("\"state\":\"ok\"", StringComparison.Ordinal))
                             {
@@ -264,7 +268,7 @@ public sealed class SessionHealthService : IAsyncDisposable
                             }
 
                             // Unload active video/DRM stream before navigating to the next provider
-                            if ((isCnn || isCbs || isEspn) && ws is { State: WebSocketState.Open })
+                            if ((isCnn || isCbs || isEspn || isTurner || isDisneyNow) && ws is { State: WebSocketState.Open })
                             {
                                 try
                                 {
@@ -688,6 +692,73 @@ public sealed class SessionHealthService : IAsyncDisposable
             return JSON.stringify({
               state: 'pending',
               detail: `url=${location.pathname} mvpd=${profile?.mvpd || 'none'} videos=${videos.length} text="${snippet}"`
+            });
+          }
+          // 2d. TBS / TNT / truTV: click Bitmovin play slate/button and require active stream playback
+          if (id.includes('tbs') || id.includes('tnt') || id.includes('trutv')) {
+            const bodyText = document.body?.innerText || '';
+            if (/choose your tv provider|select your tv provider|sign in with your tv provider|connect your tv provider/i.test(bodyText)) {
+              return JSON.stringify({ state: 'expired', detail: 'Turner TV provider sign-in required' });
+            }
+
+            const v = document.querySelector('video.top-player-video-element') || document.querySelector('video');
+            const hasPlayingVideo = !!(v && !v.paused && v.readyState >= 2 && v.currentTime >= 2);
+
+            if (hasPlayingVideo) {
+              return JSON.stringify({ state: 'ok', detail: `stream playing (${location.pathname})` });
+            }
+
+            const now = Date.now();
+            if (now - (window.__charonTurnerHealthPlayAt || 0) > 2000) {
+              window.__charonTurnerHealthPlayAt = now;
+              const slateBtn = document.querySelector('.tui-start-slate, .tui-play-slate');
+              const playBtn = document.querySelector('.tui-play[role="button"], [aria-label="Play"][role="button"]');
+              if (slateBtn && getComputedStyle(slateBtn.parentElement || slateBtn).display !== 'none') {
+                slateBtn.click();
+              } else if (playBtn) {
+                playBtn.click();
+              }
+              if (v) {
+                v.muted = true;
+                v.play().catch(() => {});
+              }
+            }
+
+            const snippet = bodyText.replace(/\s+/g, ' ').trim().slice(0, 90);
+            return JSON.stringify({
+              state: 'pending',
+              detail: `url=${location.pathname} paused=${v ? v.paused : 'no-video'} ready=${v ? v.readyState : 0} text="${snippet}"`
+            });
+          }
+          // 2e. DisneyNOW: click .overlay__button button to mount #hivePlayer1 and verify active playback
+          if (id.includes('disneynow')) {
+            const bodyText = document.body?.innerText || '';
+            if (/select your tv provider|choose your tv provider|sign in with your tv provider|link your tv provider/i.test(bodyText)) {
+              return JSON.stringify({ state: 'expired', detail: 'DisneyNOW TV provider sign-in required' });
+            }
+
+            const v = document.getElementById('hivePlayer1') || document.querySelector('video');
+            const hasPlayingVideo = !!(v && !v.paused && v.readyState >= 2 && v.currentTime >= 2);
+
+            if (hasPlayingVideo) {
+              return JSON.stringify({ state: 'ok', detail: `hivePlayer1 playing (${location.pathname}${location.search})` });
+            }
+
+            const now = Date.now();
+            if (now - (window.__charonDnowHealthPlayAt || 0) > 2000) {
+              window.__charonDnowHealthPlayAt = now;
+              const overlayBtn = document.querySelector('.overlay__button button, .overlay__container button');
+              if (overlayBtn) overlayBtn.click();
+              if (v) {
+                v.muted = true;
+                v.play().catch(() => {});
+              }
+            }
+
+            const snippet = bodyText.replace(/\s+/g, ' ').trim().slice(0, 90);
+            return JSON.stringify({
+              state: 'pending',
+              detail: `url=${location.pathname}${location.search} video=${v ? (v.id || 'yes') : 'none'} paused=${v ? v.paused : 'n/a'} text="${snippet}"`
             });
           }
           // 3. Common redirect-to-login paths across YTTV, Hulu, Fubo, Sling, Philo, TVE sites
