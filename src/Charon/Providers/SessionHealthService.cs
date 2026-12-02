@@ -234,21 +234,55 @@ public sealed class SessionHealthService : IAsyncDisposable
                             // Give heavy TVE players & Spectrum's guide 4s to commit navigation before polling
                             await Task.Delay(TimeSpan.FromSeconds(4), ct);
 
-                            var deadline = DateTime.UtcNow.AddSeconds(isSpectrum ? 22 : 30);
-                            while (DateTime.UtcNow < deadline)
+                            int maxAttempts = isCnn ? 2 : 1;
+                            int pollSeconds = isCnn ? 45 : (isSpectrum ? 22 : 30);
+
+                            for (int attempt = 1; attempt <= maxAttempts; attempt++)
                             {
-                                if (!_isServerIdle())
+                                if (attempt > 1)
                                 {
-                                    _log("[Health] A tuner became active mid-check — stopping keep-alive pass immediately.");
-                                    return;
+                                    _log($"[Health] Retrying CNN session check (attempt {attempt}/{maxAttempts}) after pending timeout...");
+                                    await Task.Delay(TimeSpan.FromSeconds(3), ct);
+                                    if (!_isServerIdle())
+                                    {
+                                        _log("[Health] A tuner became active mid-check — stopping keep-alive pass immediately.");
+                                        return;
+                                    }
+
+                                    activeWs = await EnsureConnectedAsync();
+                                    await EvaluateJsStringAsync(activeWs, cmdId++, """
+                                        (() => {
+                                          try {
+                                            sessionStorage.removeItem('__charonCnnReloaded');
+                                            delete window.__charonCnnFirstSeenAt;
+                                            delete window.__charonCnnHealthClickAt;
+                                          } catch {}
+                                          return 'reset';
+                                        })()
+                                        """, ct);
+                                    await SendCdpCommandAsync(activeWs, cmdId++, "Page.navigate", new { url = checkUrl }, ct);
+                                    await Task.Delay(TimeSpan.FromSeconds(4), ct);
                                 }
 
-                                activeWs = await EnsureConnectedAsync();
-                                json = await EvaluateJsStringAsync(activeWs, cmdId++, GetHealthCheckJs(provider.Manifest.Id), ct);
-                                if (!string.IsNullOrWhiteSpace(json) && !json.Contains("\"state\":\"pending\"", StringComparison.Ordinal))
-                                    break;
+                                var deadline = DateTime.UtcNow.AddSeconds(pollSeconds);
+                                while (DateTime.UtcNow < deadline)
+                                {
+                                    if (!_isServerIdle())
+                                    {
+                                        _log("[Health] A tuner became active mid-check — stopping keep-alive pass immediately.");
+                                        return;
+                                    }
 
-                                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                                    activeWs = await EnsureConnectedAsync();
+                                    json = await EvaluateJsStringAsync(activeWs, cmdId++, GetHealthCheckJs(provider.Manifest.Id), ct);
+                                    if (!string.IsNullOrWhiteSpace(json) && !json.Contains("\"state\":\"pending\"", StringComparison.Ordinal))
+                                        break;
+
+                                    await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                                }
+
+                                if (string.IsNullOrWhiteSpace(json) || !json.Contains("\"state\":\"pending\"", StringComparison.Ordinal))
+                                    break;
                             }
 
                             // Let live TVE streams actually run for 8s after [OK] so refreshed tokens/cookies settle before unloading
@@ -486,14 +520,14 @@ public sealed class SessionHealthService : IAsyncDisposable
               });
             }
 
-            // If the Watch shell loaded with no <video> and no shortAuthorize after 10s, reload once
+            // If the Watch shell loaded with no <video> and no shortAuthorize after 15s, reload once
             window.__charonCnnFirstSeenAt = window.__charonCnnFirstSeenAt || Date.now();
             if (videos.length === 0 && !hitShortAuth &&
-                Date.now() - window.__charonCnnFirstSeenAt >= 10000 &&
+                Date.now() - window.__charonCnnFirstSeenAt >= 15000 &&
                 sessionStorage.getItem('__charonCnnReloaded') !== '1') {
               sessionStorage.setItem('__charonCnnReloaded', '1');
               setTimeout(() => location.reload(), 50);
-              return JSON.stringify({ state: 'pending', detail: 'No video mounted after 10s — reloading /videos/cnn once...' });
+              return JSON.stringify({ state: 'pending', detail: 'No video mounted after 15s — reloading /videos/live once...' });
             }
 
             for (const v of videos) {
