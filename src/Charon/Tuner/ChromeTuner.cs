@@ -107,9 +107,8 @@ public sealed class ChromeTuner
         var tuneTimer = Stopwatch.StartNew();
         int debugPort = 48600 + tunerId;
         int wsPort = 48700 + tunerId;
-        string tunerProfile = PrepareTunerProfile(tunerId, debugPort);
-
         (string extDir, string extensionId, string extVersion) = EnsureTabCaptureExtension(tunerId, wsPort, provider);
+        string tunerProfile = PrepareTunerProfile(tunerId, debugPort, extVersion);
 
         using var httpListener = new HttpListener();
         httpListener.Prefixes.Add($"http://127.0.0.1:{wsPort}/");
@@ -499,9 +498,10 @@ public sealed class ChromeTuner
                 async Task TriggerCaptureRecoveryAsync()
                 {
                     recoveryAttempts++;
-                    logCallback?.Invoke($"[Tuner {tunerId}] No WebM stream after +{startupWatch.Elapsed.TotalSeconds:F1}s — re-loading extension & reloading tab (retry {recoveryAttempts}/2)...");
-                    try { await TryLoadUnpackedExtensionAsync(100 + recoveryAttempts); } catch { }
+                    logCallback?.Invoke($"[Tuner {tunerId}] No WebM stream after +{startupWatch.Elapsed.TotalSeconds:F1}s — reloading tab & extension (retry {recoveryAttempts}/2)...");
                     await SendCdpCommandAsync(ws, msgId++, "Page.reload", new { ignoreCache = false }, ct);
+					await Task.Delay(300, ct);
+                    try { await TryLoadUnpackedExtensionAsync(100 + recoveryAttempts); } catch { }
                 }
 
                 for (int i = 0; i < 18; i++)
@@ -977,18 +977,32 @@ public sealed class ChromeTuner
         return (extDir, extensionId, extVersion);
     }
             
-    private string PrepareTunerProfile(int tunerId, int debugPort)
+    private string PrepareTunerProfile(int tunerId, int debugPort, string extVersion)
+{
+    string tunerDir = GetTunerProfilePath(tunerId);
+    KillChromeProcessesForPortOrProfile(debugPort, tunerDir);
+    TryDeleteFile(Path.Combine(tunerDir, "SingletonLock"));
+
+    try
     {
-        string tunerDir = GetTunerProfilePath(tunerId);
-        KillChromeProcessesForPortOrProfile(debugPort, tunerDir);
-        TryDeleteFile(Path.Combine(tunerDir, "SingletonLock"));
-
-        if (tunerId == 1)
-            return tunerDir;
-
-        SyncAuthFromTuner1(tunerId, forceFullSync: false);
-        return tunerDir;
+        string verFile = Path.Combine(tunerDir, "charon_ext_version.txt");
+        string lastVer = File.Exists(verFile) ? File.ReadAllText(verFile).Trim() : string.Empty;
+        if (!string.Equals(lastVer, extVersion, StringComparison.Ordinal))
+        {
+            string swCache = Path.Combine(tunerDir, "Default", "Service Worker");
+            if (Directory.Exists(swCache))
+                Directory.Delete(swCache, recursive: true);
+            File.WriteAllText(verFile, extVersion);
+        }
     }
+    catch { }
+
+    if (tunerId == 1)
+        return tunerDir;
+
+    SyncAuthFromTuner1(tunerId, forceFullSync: false);
+    return tunerDir;
+}
 
     private void SyncAuthFromTuner1(int targetTunerId, bool forceFullSync)
     {
