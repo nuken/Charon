@@ -168,6 +168,7 @@ public sealed class ChromeTuner
                 chromeProcess.Id,
                 debugPort,
                 extDir,
+				extensionId,
                 provider,
                 logCallback,
                 tunerId,
@@ -378,6 +379,7 @@ public sealed class ChromeTuner
         int chromeProcessId,
         int debugPort,
         string extDir,
+		string extensionId,
         LoadedProvider provider,
         Action<string>? logCallback,
         int tunerId,
@@ -415,17 +417,24 @@ public sealed class ChromeTuner
                 await Task.Delay(50, ct);
             }
 
-            async Task TryLoadUnpackedExtensionAsync(int cmdId)
-            {
-                if (string.IsNullOrWhiteSpace(browserWsUrl)) return;
-                using var bws = new ClientWebSocket();
-                await bws.ConnectAsync(new Uri(browserWsUrl), ct);
-                string? extResp = await SendCdpCommandAndWaitAsync(bws, cmdId, "Extensions.loadUnpacked", new { path = extDir }, ct);
-                if (extResp != null && extResp.Contains("\"error\"", StringComparison.OrdinalIgnoreCase))
-                {
-                    logCallback?.Invoke($"[Tuner {tunerId}] Extensions.loadUnpacked error: {extResp}");
-                }
-            }
+            async Task TryLoadUnpackedExtensionAsync(int cmdId, bool unloadFirst = false)
+{
+    if (string.IsNullOrWhiteSpace(browserWsUrl)) return;
+    using var bws = new ClientWebSocket();
+    await bws.ConnectAsync(new Uri(browserWsUrl), ct);
+
+    if (unloadFirst)
+    {
+        try { await SendCdpCommandAndWaitAsync(bws, cmdId + 50, "Extensions.unload", new { id = extensionId }, ct); } catch { }
+        await Task.Delay(150, ct);
+    }
+
+    string? extResp = await SendCdpCommandAndWaitAsync(bws, cmdId, "Extensions.loadUnpacked", new { path = extDir }, ct);
+    if (string.IsNullOrWhiteSpace(extResp) || extResp.Contains("\"error\"", StringComparison.OrdinalIgnoreCase))
+    {
+        logCallback?.Invoke($"[Tuner {tunerId}] Extensions.loadUnpacked response: {extResp ?? "null/timeout"}");
+    }
+}
 
             if (!string.IsNullOrWhiteSpace(browserWsUrl))
             {
@@ -501,7 +510,7 @@ public sealed class ChromeTuner
                     logCallback?.Invoke($"[Tuner {tunerId}] No WebM stream after +{startupWatch.Elapsed.TotalSeconds:F1}s — reloading tab & extension (retry {recoveryAttempts}/2)...");
                     await SendCdpCommandAsync(ws, msgId++, "Page.reload", new { ignoreCache = false }, ct);
 					await Task.Delay(300, ct);
-                    try { await TryLoadUnpackedExtensionAsync(100 + recoveryAttempts); } catch { }
+                    try { await TryLoadUnpackedExtensionAsync(100 + recoveryAttempts, unloadFirst: true); } catch { }
                 }
 
                 for (int i = 0; i < 18; i++)
@@ -1114,8 +1123,11 @@ public sealed class ChromeTuner
         foreach (string subDir in Directory.GetDirectories(sourceDir))
         {
             string dirName = Path.GetFileName(subDir);
-            if (dirName is "Cache" or "Code Cache" or "GPUCache" or "Service Worker" or "Sessions" or "Session Storage" or "DawnCache" or "GrShaderCache" or "ShaderCache")
-                continue;
+            if (dirName is "Cache" or "Code Cache" or "GPUCache" or "Service Worker"
+    or "Sessions" or "Session Storage" or "DawnCache" or "GrShaderCache" or "ShaderCache"
+    or "Extensions" or "Extension State" or "Extension Rules" or "Extension Scripts"
+    or "Local Extension Settings" or "Sync Extension Settings")
+    continue;
             CopyDirectorySafe(subDir, Path.Combine(targetDir, dirName));
         }
     }
