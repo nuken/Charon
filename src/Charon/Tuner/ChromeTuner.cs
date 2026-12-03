@@ -159,12 +159,21 @@ public sealed class ChromeTuner
 
         try { chromeProcess.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { }
 
-        Process? ffmpegProcess = null;
+       Process? ffmpegProcess = null;
+        int webmStreamActive = 0;
 
         try
         {
-            // 1. Load extension and place window off-screen
-            _ = Task.Run(() => LoadExtensionAndPlaceWindowAsync(chromeProcess.Id, debugPort, extDir, provider, logCallback, tunerId, ct), ct);
+            // 1. Load extension and place window off-screen (with C#-side capture watchdog)
+            _ = Task.Run(() => LoadExtensionAndPlaceWindowAsync(
+                chromeProcess.Id,
+                debugPort,
+                extDir,
+                provider,
+                logCallback,
+                tunerId,
+                () => Volatile.Read(ref webmStreamActive) == 1,
+                ct), ct);
 
             // 2. Launch FFmpeg with smooth 60fps frame pacing
             string ffmpegPath = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
@@ -264,6 +273,7 @@ public sealed class ChromeTuner
                                     if (!loggedStart)
                                     {
                                         loggedStart = true;
+                                        Volatile.Write(ref webmStreamActive, 1);
                                         logCallback?.Invoke($"[Tuner {tunerId}] WebM stream active at +{tuneTimer.Elapsed.TotalSeconds:F1}s -> piping to FFmpeg...");
                                     }
 
@@ -372,8 +382,11 @@ public sealed class ChromeTuner
         LoadedProvider provider,
         Action<string>? logCallback,
         int tunerId,
+        Func<bool> isStreamActive,
         CancellationToken ct)
     {
+        var startupWatch = Stopwatch.StartNew();
+
         _ = Task.Run(async () =>
         {
             IntPtr hwnd = await WaitForChromeWindowAsync(chromeProcessId, ct);
@@ -403,15 +416,21 @@ public sealed class ChromeTuner
                 await Task.Delay(50, ct);
             }
 
-            if (!string.IsNullOrWhiteSpace(browserWsUrl))
+            async Task TryLoadUnpackedExtensionAsync(int cmdId)
             {
+                if (string.IsNullOrWhiteSpace(browserWsUrl)) return;
                 using var bws = new ClientWebSocket();
                 await bws.ConnectAsync(new Uri(browserWsUrl), ct);
-                string? extResp = await SendCdpCommandAndWaitAsync(bws, 1, "Extensions.loadUnpacked", new { path = extDir }, ct);
+                string? extResp = await SendCdpCommandAndWaitAsync(bws, cmdId, "Extensions.loadUnpacked", new { path = extDir }, ct);
                 if (extResp != null && extResp.Contains("\"error\"", StringComparison.OrdinalIgnoreCase))
                 {
                     logCallback?.Invoke($"[Tuner {tunerId}] Extensions.loadUnpacked error: {extResp}");
                 }
+            }
+
+            if (!string.IsNullOrWhiteSpace(browserWsUrl))
+            {
+                await TryLoadUnpackedExtensionAsync(1);
             }
             else
             {
@@ -475,10 +494,26 @@ public sealed class ChromeTuner
                 }
 
                 int msgId = 10;
+                int recoveryAttempts = 0;
+
+                async Task TriggerCaptureRecoveryAsync()
+                {
+                    recoveryAttempts++;
+                    logCallback?.Invoke($"[Tuner {tunerId}] No WebM stream after +{startupWatch.Elapsed.TotalSeconds:F1}s — re-loading extension & reloading tab (retry {recoveryAttempts}/2)...");
+                    try { await TryLoadUnpackedExtensionAsync(100 + recoveryAttempts); } catch { }
+                    await SendCdpCommandAsync(ws, msgId++, "Page.reload", new { ignoreCache = false }, ct);
+                }
+
                 for (int i = 0; i < 18; i++)
                 {
                     ct.ThrowIfCancellationRequested();
                     await Task.Delay(350, ct);
+
+                    if (!isStreamActive() && recoveryAttempts == 0 && startupWatch.Elapsed.TotalSeconds >= 5.0)
+                    {
+                        await TriggerCaptureRecoveryAsync();
+                        continue;
+                    }
 
                     if (!string.IsNullOrWhiteSpace(combinedCdpScript))
                     {
@@ -513,6 +548,20 @@ public sealed class ChromeTuner
                                 clickCount = 1
                             }, ct);
                         }
+                    }
+                }
+
+                // Second recovery pass (~10.5s) if the first retry still hasn't produced WebM bytes
+                if (!isStreamActive() && recoveryAttempts < 2)
+                {
+                    while (!isStreamActive() && startupWatch.Elapsed.TotalSeconds < 10.5)
+                    {
+                        await Task.Delay(250, ct);
+                    }
+
+                    if (!isStreamActive())
+                    {
+                        await TriggerCaptureRecoveryAsync();
                     }
                 }
 
@@ -933,14 +982,6 @@ public sealed class ChromeTuner
         string tunerDir = GetTunerProfilePath(tunerId);
         KillChromeProcessesForPortOrProfile(debugPort, tunerDir);
         TryDeleteFile(Path.Combine(tunerDir, "SingletonLock"));
-
-        try
-        {
-            string swCache = Path.Combine(tunerDir, "Default", "Service Worker");
-            if (Directory.Exists(swCache))
-                Directory.Delete(swCache, recursive: true);
-        }
-        catch { }
 
         if (tunerId == 1)
             return tunerDir;
