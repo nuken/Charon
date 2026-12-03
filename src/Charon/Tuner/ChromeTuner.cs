@@ -706,6 +706,7 @@ public sealed class ChromeTuner
         let streamLocked = false;
         let busyMinting = false;
         let knownTabId = null;
+        let pendingRetryTimer = null;
         const swStart = Date.now();
 
         const offscreenReady = (async () => {
@@ -721,14 +722,42 @@ public sealed class ChromeTuner
           }
         })();
 
+        function scheduleStreamIdRetry(delayMs = 3500) {
+          if (pendingRetryTimer) {
+            clearTimeout(pendingRetryTimer);
+            pendingRetryTimer = null;
+          }
+          pendingRetryTimer = setTimeout(() => {
+            pendingRetryTimer = null;
+            if (streamLocked) return;
+            log('No streamId/lock after ' + delayMs + 'ms — retrying capture...');
+            busyMinting = false;
+            if (knownTabId) {
+              mintAndSendStreamId(knownTabId);
+            } else {
+              pollForCommittedTab();
+            }
+          }, delayMs);
+        }
+
         async function mintAndSendStreamId(tabId) {
           if (streamLocked || busyMinting || !tabId) return;
           busyMinting = true;
-          streamLocked = true;
+          scheduleStreamIdRetry(3500);
 
           try {
             await offscreenReady;
-            const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+            const streamId = await Promise.race([
+              chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('getMediaStreamId timeout')), 3000))
+            ]);
+            if (streamLocked) return;
+
+            streamLocked = true;
+            if (pendingRetryTimer) {
+              clearTimeout(pendingRetryTimer);
+              pendingRetryTimer = null;
+            }
             log('Got streamId for tab ' + tabId);
 
             chrome.runtime.sendMessage({
@@ -736,8 +765,18 @@ public sealed class ChromeTuner
               streamId: streamId,
               wsPort: {{wsPort}}
             }).catch(() => {});
+
+            // Safety check: if offscreen does not confirm lock within 2s, unlock and retry once
+            setTimeout(() => {
+              if (!streamLocked) {
+                log('Offscreen did not confirm stream lock — retrying...');
+                mintAndSendStreamId(tabId);
+              }
+            }, 2000);
           } catch (err) {
             streamLocked = false;
+            log('getMediaStreamId retry queued: ' + (err && err.message ? err.message : String(err)));
+            scheduleStreamIdRetry(800);
           } finally {
             busyMinting = false;
           }
@@ -746,6 +785,10 @@ public sealed class ChromeTuner
         chrome.runtime.onMessage.addListener((msg, sender) => {
           if (msg.type === 'STREAM_LOCKED_OK') {
             streamLocked = true;
+            if (pendingRetryTimer) {
+              clearTimeout(pendingRetryTimer);
+              pendingRetryTimer = null;
+            }
             return;
           }
           if (msg.type === 'PAGE_COMMITTED' && sender && sender.tab && sender.tab.id) {
@@ -753,6 +796,7 @@ public sealed class ChromeTuner
             mintAndSendStreamId(knownTabId);
           } else if (msg.type === 'RETRY_CAPTURE') {
             streamLocked = false;
+            busyMinting = false;
             if (knownTabId) {
               setTimeout(() => mintAndSendStreamId(knownTabId), 250);
             } else {
