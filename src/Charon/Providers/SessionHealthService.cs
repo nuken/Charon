@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Text.Json.Nodes;
 using System.Text;
 using System.Text.Json;
 using Charon.Config;
@@ -25,6 +26,34 @@ public sealed class SessionHealthService : IAsyncDisposable
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
     private readonly Dictionary<string, DateTime> _lastCheckedUtc = new(StringComparer.OrdinalIgnoreCase);
+	
+	private static JsonNode? ReadExtensionsNode(string prefsPath)
+{
+    try
+    {
+        if (!File.Exists(prefsPath)) return null;
+        var root = JsonNode.Parse(File.ReadAllText(prefsPath)) as JsonObject;
+        return root?["extensions"]?.DeepClone();
+    }
+    catch
+    {
+        return null;
+    }
+}
+
+private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtensions)
+{
+    try
+    {
+        if (!File.Exists(prefsPath)) return;
+        var root = JsonNode.Parse(File.ReadAllText(prefsPath)) as JsonObject;
+        if (root is null) return;
+
+        root["extensions"] = savedExtensions.DeepClone();
+        File.WriteAllText(prefsPath, root.ToJsonString());
+    }
+    catch { }
+}
 
     private TimeSpan GetCheckInterval(string providerId)
     {
@@ -131,6 +160,8 @@ public sealed class SessionHealthService : IAsyncDisposable
 
             string tuner1Profile = _tuner.GetTunerProfilePath(1);
             int cdpPort = FindFreeLoopbackPort(9430);
+			string tuner1PrefsPath = Path.Combine(tuner1Profile, "Default", "Preferences");
+            JsonNode? savedExtensionsNode = ReadExtensionsNode(tuner1PrefsPath);
             int posX = _config.WindowPlacement == WindowPlacementMode.VisibleDebug ? 80 : -3200;
             int posY = _config.WindowPlacement == WindowPlacementMode.VisibleDebug ? 80 : 0;
 
@@ -348,6 +379,11 @@ public sealed class SessionHealthService : IAsyncDisposable
                     {
                         try { chromeProc.Kill(entireProcessTree: true); } catch { }
                     }
+                }
+
+                if (savedExtensionsNode is not null)
+                {
+                    RestoreExtensionsNode(tuner1PrefsPath, savedExtensionsNode);
                 }
             }
 
