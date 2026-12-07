@@ -26,7 +26,7 @@ public sealed class SessionHealthService : IAsyncDisposable
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
     private readonly Dictionary<string, DateTime> _lastCheckedUtc = new(StringComparer.OrdinalIgnoreCase);
-	
+    private readonly Dictionary<string, int> _consecutivePending = new(StringComparer.OrdinalIgnoreCase);
 	private static JsonNode? ReadExtensionsNode(string prefsPath)
 {
     try
@@ -265,7 +265,7 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
                             // Give heavy TVE players & Spectrum's guide 4s to commit navigation before polling
                             await Task.Delay(TimeSpan.FromSeconds(4), ct);
 
-                            int maxAttempts = isCnn ? 2 : 1;
+                            int maxAttempts = (isCnn || isEspn) ? 2 : 1;
                             int pollSeconds = isCnn ? 45 : (isSpectrum ? 22 : 30);
 
                             for (int attempt = 1; attempt <= maxAttempts; attempt++)
@@ -405,6 +405,7 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
                 string message = string.Join(" | ", parts);
                 _log($"[Health] ALERT: {message}");
                 _notifyUser("Charon — Provider Login Attention", message, true);
+                await TrySendNtfyAlertAsync("Charon — Provider Login Attention", message, ct);
             }
             else if (force)
             {
@@ -429,9 +430,14 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
         List<string> expiredNames,
         List<string> expiringNames)
     {
+        string id = provider.Manifest.Id;
+
         if (string.IsNullOrWhiteSpace(json))
         {
-            _log($"[Health] [??] {provider.Manifest.Name}: No response from page check.");
+            int strikes = RecordPendingStrike(id);
+            _log($"[Health] [WARN] {provider.Manifest.Name}: No response from page check (strike {strikes}/2).");
+            if (strikes >= 2)
+                expiringNames.Add(provider.Manifest.Name);
             return;
         }
 
@@ -444,25 +450,49 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
             switch (state)
             {
                 case "expired":
+                    _consecutivePending.Remove(id);
                     expiredNames.Add(provider.Manifest.Name);
                     _log($"[Health] [EXPIRED] {provider.Manifest.Name}: {detail}");
                     break;
+
                 case "expiring":
-                    expiringNames.Add(provider.Manifest.Name);
-                    _log($"[Health] [EXPIRING] {provider.Manifest.Name}: {detail}");
+                    _consecutivePending.Remove(id);
+                    if (id.Contains("spectrum", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _log($"[Health] [INFO] {provider.Manifest.Name}: {detail} (auto-renews; no alert)");
+                    }
+                    else
+                    {
+                        expiringNames.Add(provider.Manifest.Name);
+                        _log($"[Health] [EXPIRING] {provider.Manifest.Name}: {detail}");
+                    }
                     break;
-				case "pending":
-                    _log($"[Health] [??] {provider.Manifest.Name}: Timed out waiting for session check ({detail})");
+
+                case "pending":
+                    int strikes = RecordPendingStrike(id);
+                    _log($"[Health] [WARN] {provider.Manifest.Name}: Undetermined after check ({detail}) [strike {strikes}/2]");
+                    if (strikes >= 2)
+                        expiringNames.Add(provider.Manifest.Name);
                     break;
+
                 default:
+                    _consecutivePending.Remove(id);
                     _log($"[Health] [OK] {provider.Manifest.Name}: Session active ({detail})");
                     break;
             }
         }
         catch
         {
+            _consecutivePending.Remove(id);
             _log($"[Health] [OK] {provider.Manifest.Name}: Visited keep-alive page.");
         }
+    }
+
+    private int RecordPendingStrike(string providerId)
+    {
+        int next = _consecutivePending.TryGetValue(providerId, out int current) ? current + 1 : 1;
+        _consecutivePending[providerId] = next;
+        return next;
     }
 
     private static string GetHealthCheckJs(string providerId) => $$"""
@@ -645,7 +675,7 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
             });
           }
 
-          // 2c. ESPN: support MyDisney/ESPN Unlimited playback AND auto-recover YouTube TV Adobe Pass re-auth
+          // 2c. ESPN: support MyDisney/ESPN Unlimited playback and flag provider re-auth immediately
           if (id.includes('espn')) {
             const queryAllDeep = (selector, root = document) => {
               const results = Array.from(root.querySelectorAll(selector));
@@ -655,11 +685,17 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
               return results;
             };
 
-            // If redirected to Google OAuth during automatic YouTube TV re-auth, click the signed-in Google account tile
+            // If redirected to Google OAuth, click the signed-in Google account tile
             if (/accounts\.google\.com/i.test(location.hostname)) {
-              const acctTile = document.querySelector('[data-identifier]');
-              if (acctTile && !window.__charonEspnGoogleClicked) {
-                window.__charonEspnGoogleClicked = true;
+              const now = Date.now();
+              const tiles = Array.from(document.querySelectorAll('[data-identifier], [data-email], div[role="link"]'));
+              const acctTile = tiles.find(el => {
+                const text = (el.textContent || '').trim();
+                return (el.hasAttribute('data-identifier') || el.hasAttribute('data-email') || text.includes('@')) &&
+                       el.getBoundingClientRect().width > 0;
+              });
+              if (acctTile && now - (window.__charonEspnGoogleClickedAt || 0) > 4000) {
+                window.__charonEspnGoogleClickedAt = now;
                 acctTile.click();
                 return JSON.stringify({ state: 'pending', detail: 'Selected signed-in Google account for ESPN...' });
               }
@@ -667,37 +703,16 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
             }
 
             const bodyText = document.body?.innerText || '';
-            const reauthStep = sessionStorage.getItem('__charonEspnReauthStep') || '0';
 
-            // Auto-recover if "User must re-authenticate" modal appears
+            // Clicking OK on "User must re-authenticate" just returns to Watch without re-authenticating
             if (/user must re-authenticate/i.test(bodyText)) {
-              if (reauthStep === '0') {
-                const okBtn = queryAllDeep('button, a, div[role="button"]').find(el =>
-                  /^(ok|continue)$/i.test((el.textContent || '').trim()) && el.getBoundingClientRect().width > 0
-                );
-                if (okBtn) {
-                  sessionStorage.setItem('__charonEspnReauthStep', '1');
-                  okBtn.click();
-                  return JSON.stringify({ state: 'pending', detail: 'Clicked OK on ESPN re-auth prompt...' });
-                }
-              } else if (reauthStep === '2') {
-                sessionStorage.removeItem('__charonEspnReauthStep');
-                return JSON.stringify({ state: 'expired', detail: 'ESPN still requires re-auth after automatic YouTube TV retry' });
-              }
+              return JSON.stringify({
+                state: 'expired',
+                detail: 'ESPN requires provider re-authentication (log out and sign back in with YouTube TV)'
+              });
             }
 
-            // If TV provider picker opens during auto-reauth, click YouTube TV
             if (/select your tv provider|choose your tv provider/i.test(bodyText)) {
-              if (reauthStep === '1') {
-                const yttvBtn = queryAllDeep('button, a, li, div[role="button"]').find(el =>
-                  /youtube tv/i.test((el.textContent || '').trim()) && el.getBoundingClientRect().width > 0
-                );
-                if (yttvBtn) {
-                  sessionStorage.setItem('__charonEspnReauthStep', '2');
-                  yttvBtn.click();
-                  return JSON.stringify({ state: 'pending', detail: 'Selecting YouTube TV in ESPN provider picker...' });
-                }
-              }
               return JSON.stringify({ state: 'expired', detail: 'ESPN TV provider sign-in required' });
             }
 
@@ -726,7 +741,6 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
             const hasPlayingVideo = videos.some(v => v.readyState >= 2 && v.currentTime >= 2);
 
             if (hasPlayingVideo) {
-              sessionStorage.removeItem('__charonEspnReauthStep');
               if (profile && profile.mvpd) {
                 const notAfter = Number(profile.notAfter || 0);
                 const expMs = notAfter > 1e12 ? notAfter : notAfter * 1000;
@@ -869,6 +883,103 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
             catch { }
         }
         return startPort;
+    }
+	
+	private async Task TrySendNtfyAlertAsync(string title, string message, CancellationToken ct)
+    {
+        string topic = (_config.NtfyTopic ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(topic))
+            return;
+
+        if (!System.Text.RegularExpressions.Regex.IsMatch(topic, @"^[A-Za-z0-9_-]{1,64}$"))
+        {
+            _log("[Health] ntfy skipped: topic must be 1–64 characters using letters, numbers, '_' or '-'.");
+            return;
+        }
+
+        string rawServer = string.IsNullOrWhiteSpace(_config.NtfyServerUrl)
+            ? "https://ntfy.sh"
+            : _config.NtfyServerUrl.Trim().TrimEnd('/');
+
+        if (!Uri.TryCreate(rawServer, UriKind.Absolute, out var baseUri) || !IsAllowedNtfyBaseUri(baseUri))
+        {
+            _log("[Health] ntfy skipped: server URL must use https:// (or http:// only for local/private LAN addresses).");
+            return;
+        }
+
+        try
+        {
+            var endpoint = new Uri($"{baseUri.AbsoluteUri.TrimEnd('/')}/{topic}");
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
+            req.Content = new StringContent(message, Encoding.UTF8, "text/plain");
+            req.Headers.TryAddWithoutValidation("Title", SanitizeHeaderValue(title));
+            req.Headers.TryAddWithoutValidation("Priority", "high");
+            req.Headers.TryAddWithoutValidation("Tags", "warning,tv");
+
+            string token = (_config.NtfyAccessToken ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(token))
+            {
+                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", SanitizeHeaderValue(token));
+            }
+
+            using var resp = await Http.SendAsync(req, ct);
+            if (resp.IsSuccessStatusCode)
+            {
+                _log("[Health] ntfy alert sent.");
+            }
+            else
+            {
+                _log($"[Health] ntfy alert failed (HTTP {(int)resp.StatusCode}).");
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            _log($"[Health] ntfy alert failed: {ex.Message}");
+        }
+    }
+
+    private static bool IsAllowedNtfyBaseUri(Uri uri)
+    {
+        if (uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (uri.IsLoopback)
+            return true;
+
+        if (System.Net.IPAddress.TryParse(uri.DnsSafeHost, out var ip) &&
+            ip.AddressFamily == AddressFamily.InterNetwork)
+        {
+            byte[] bytes = ip.GetAddressBytes();
+            // 10.0.0.0/8
+            if (bytes[0] == 10) return true;
+            // 172.16.0.0/12
+            if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
+            // 192.168.0.0/16
+            if (bytes[0] == 192 && bytes[1] == 168) return true;
+        }
+
+        return false;
+    }
+
+    private static string SanitizeHeaderValue(string value)
+    {
+        var sb = new StringBuilder(value.Length);
+        foreach (char c in value)
+        {
+            if (c is '\r' or '\n')
+            {
+                sb.Append(' ');
+            }
+            else if (c <= 0x7F)
+            {
+                sb.Append(c);
+            }
+        }
+        return sb.ToString().Trim();
     }
 
     private static async Task<string?> WaitForPageWebSocketUrlAsync(int port, TimeSpan timeout, CancellationToken ct)
