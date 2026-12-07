@@ -82,34 +82,61 @@
 
         <!-- Capture, Max Tuners & Window Placement Settings -->
         <Border Grid.Row="3" Background="#27272A" CornerRadius="8" Padding="14" Margin="0,0,0,12">
-            <WrapPanel VerticalAlignment="Center">
-                <TextBlock Text="Resolution:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <ComboBox x:Name="CmbResolution" Width="85" Height="28" Margin="0,0,16,0" SelectionChanged="Settings_Changed">
-                    <ComboBoxItem Content="720p"/>
-                    <ComboBoxItem Content="1080p"/>
-                </ComboBox>
+            <StackPanel>
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Text="Resolution:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="CmbResolution" Width="85" Height="28" Margin="0,0,16,0" SelectionChanged="Settings_Changed">
+                        <ComboBoxItem Content="720p"/>
+                        <ComboBoxItem Content="1080p"/>
+                    </ComboBox>
 
-                <TextBlock Text="Max Tuners:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <ComboBox x:Name="CmbMaxTuners" Width="64" Height="28" Margin="0,0,16,0" SelectionChanged="Settings_Changed">
-                    <ComboBoxItem Content="1"/>
-                    <ComboBoxItem Content="2"/>
-                    <ComboBoxItem Content="3"/>
-                    <ComboBoxItem Content="4"/>
-                </ComboBox>
+                    <TextBlock Text="Max Tuners:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="CmbMaxTuners" Width="64" Height="28" Margin="0,0,16,0" SelectionChanged="Settings_Changed">
+                        <ComboBoxItem Content="1"/>
+                        <ComboBoxItem Content="2"/>
+                        <ComboBoxItem Content="3"/>
+                        <ComboBoxItem Content="4"/>
+                    </ComboBox>
 
-                <TextBlock Text="Window Mode:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <ComboBox x:Name="CmbWindowMode" Width="155" Height="28" Margin="0,0,16,0" SelectionChanged="Settings_Changed">
-                    <ComboBoxItem Content="AutoOffScreen"/>
-                    <ComboBoxItem Content="CustomCoordinates"/>
-                    <ComboBoxItem Content="VisibleDebug"/>
-                </ComboBox>
+                    <TextBlock Text="Window Mode:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="CmbWindowMode" Width="155" Height="28" Margin="0,0,16,0" SelectionChanged="Settings_Changed">
+                        <ComboBoxItem Content="AutoOffScreen"/>
+                        <ComboBoxItem Content="CustomCoordinates"/>
+                        <ComboBoxItem Content="VisibleDebug"/>
+                    </ComboBox>
 
-                <TextBlock Text="Custom X:" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <TextBox x:Name="TxtCustomX" Width="56" Height="26" VerticalContentAlignment="Center" Margin="0,0,12,0" LostFocus="CustomCoords_LostFocus"/>
+                    <TextBlock Text="Custom X:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox x:Name="TxtCustomX" Width="56" Height="26" VerticalContentAlignment="Center" Margin="0,0,12,0" LostFocus="CustomCoords_LostFocus"/>
 
-                <TextBlock Text="Custom Y:" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <TextBox x:Name="TxtCustomY" Width="56" Height="26" VerticalContentAlignment="Center" Margin="0,0,12,0" LostFocus="CustomCoords_LostFocus"/>
-            </WrapPanel>
+                    <TextBlock Text="Custom Y:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox x:Name="TxtCustomY" Width="56" Height="26" VerticalContentAlignment="Center" Margin="0,0,12,0" LostFocus="CustomCoords_LostFocus"/>
+                </WrapPanel>
+
+                <WrapPanel VerticalAlignment="Center" Margin="0,10,0,0">
+                    <TextBlock Text="ntfy Topic:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox x:Name="TxtNtfyTopic" Width="165" Height="26" VerticalContentAlignment="Center" Margin="0,0,14,0"
+                             Background="#09090B" Foreground="#F4F4F5" BorderBrush="#3F3F46" BorderThickness="1" Padding="6,0"
+                             KeyDown="NtfyInput_KeyDown"
+                             ToolTip="Leave blank to disable ntfy push alerts. Alerts only fire on expired/unresolved issues."/>
+
+                    <TextBlock Text="Server:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox x:Name="TxtNtfyServer" Width="210" Height="26" VerticalContentAlignment="Center" Margin="0,0,14,0"
+                             Background="#09090B" Foreground="#F4F4F5" BorderBrush="#3F3F46" BorderThickness="1" Padding="6,0"
+                             KeyDown="NtfyInput_KeyDown"
+                             ToolTip="Default: https://ntfy.sh (http:// allowed for local/LAN self-hosted servers)"/>
+
+                    <TextBlock Text="Token (opt):" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <PasswordBox x:Name="PwdNtfyToken" Width="150" Height="26" VerticalContentAlignment="Center" Margin="0,0,10,0"
+                                 Background="#09090B" Foreground="#F4F4F5" BorderBrush="#3F3F46" BorderThickness="1" Padding="6,0"
+                                 KeyDown="NtfyInput_KeyDown"
+                                 ToolTip="Optional Bearer access token (tk_...) for protected topics or self-hosted ntfy. Leave blank for standard ntfy.sh."/>
+
+                    <Button x:Name="BtnSaveNtfy" Content="Save ntfy" Click="BtnSaveNtfy_Click"
+                            Padding="10,4" Background="#0284C7" Foreground="White" FontWeight="SemiBold" BorderThickness="0" Margin="0,0,10,0"/>
+
+                    <TextBlock x:Name="TxtNtfyStatus" Text="Disabled" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#A1A1AA"/>
+                </WrapPanel>
+            </StackPanel>
         </Border>
 
         <!-- Tabbed Workspace: Server Logs & Channel Lineup Editor -->

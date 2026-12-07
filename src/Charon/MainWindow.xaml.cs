@@ -98,10 +98,13 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
 
     private void PopulateUiFromConfig()
     {
-        TxtM3uUrl.Text = $"http://{_config.ResolvedLanIp}:{_config.ResolvedPort}/playlist.m3u";
         TxtCustomX.Text = _config.CustomX.ToString();
         TxtCustomY.Text = _config.CustomY.ToString();
-		TxtAppVersion.Text = $"v{GetCurrentAppVersion()}";
+        TxtNtfyTopic.Text = _config.NtfyTopic;
+        TxtNtfyServer.Text = _config.NtfyServerUrl;
+        PwdNtfyToken.Password = _config.NtfyAccessToken;
+        UpdateNtfyStatusBadge(savedJustNow: false);
+        TxtAppVersion.Text = $"v{GetCurrentAppVersion()}";
 
         SelectComboItem(CmbResolution, _config.Enable1080p ? "1080p" : "720p");
         SelectComboItem(CmbMaxTuners, _config.MaxConcurrentTuners.ToString());
@@ -163,6 +166,63 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
         }
 
         AppendLog($"[Providers] Loaded {_providers.Providers.Count} provider(s) from {_providers.ProvidersRoot}");
+    }
+	
+	private void NtfyInput_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter)
+        {
+            SaveNtfySettings();
+            e.Handled = true;
+        }
+    }
+
+    private void BtnSaveNtfy_Click(object sender, RoutedEventArgs e)
+    {
+        SaveNtfySettings();
+    }
+
+    private void SaveNtfySettings()
+    {
+        if (_isInitializing) return;
+
+        string topic = TxtNtfyTopic.Text.Trim();
+        if (!string.IsNullOrEmpty(topic) &&
+            !System.Text.RegularExpressions.Regex.IsMatch(topic, @"^[A-Za-z0-9_-]{1,64}$"))
+        {
+            TxtNtfyStatus.Text = "Invalid topic (use A-Z, 0-9, _ or -)";
+            TxtNtfyStatus.Foreground = System.Windows.Media.Brushes.OrangeRed;
+            return;
+        }
+
+        _config.NtfyTopic = topic;
+        _config.NtfyServerUrl = string.IsNullOrWhiteSpace(TxtNtfyServer.Text)
+            ? "https://ntfy.sh"
+            : TxtNtfyServer.Text.Trim().TrimEnd('/');
+        TxtNtfyServer.Text = _config.NtfyServerUrl;
+        _config.NtfyAccessToken = PwdNtfyToken.Password.Trim();
+        _config.Save();
+
+        UpdateNtfyStatusBadge(savedJustNow: true);
+        AppendLog(string.IsNullOrEmpty(topic)
+            ? "[Config] ntfy alerts disabled (topic cleared)."
+            : "[Config] Saved ntfy alert settings.");
+    }
+
+    private void UpdateNtfyStatusBadge(bool savedJustNow)
+    {
+        if (string.IsNullOrWhiteSpace(_config.NtfyTopic))
+        {
+            TxtNtfyStatus.Text = "Disabled";
+            TxtNtfyStatus.Foreground = new System.Windows.Media.SolidColorBrush(
+                (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#A1A1AA"));
+        }
+        else
+        {
+            TxtNtfyStatus.Text = savedJustNow ? "Saved ✓ (Active)" : "Active ✓";
+            TxtNtfyStatus.Foreground = new System.Windows.Media.SolidColorBrush(
+                (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#4ADE80"));
+        }
     }
 
     private void CmbProviders_SelectionChanged(object sender, SelectionChangedEventArgs e)

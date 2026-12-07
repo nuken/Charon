@@ -32,6 +32,9 @@ public class CharonConfig
     public int CustomY { get; set; } = 0;
 	public bool EnableSessionHealthCheck { get; set; } = true;
     public int SessionCheckIntervalHours { get; set; } = 12;
+    public string NtfyServerUrl { get; set; } = "https://ntfy.sh";
+    public string NtfyTopic { get; set; } = string.Empty;
+    public string NtfyAccessToken { get; set; } = string.Empty;
 
     [JsonIgnore]
     public string ResolvedLanIp { get; private set; } = "127.0.0.1";
