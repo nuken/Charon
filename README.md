@@ -133,6 +133,24 @@ Because web streaming providers frequently use local station brand names rather 
 
 ---
 
+### Step 8: Push Notifications via `ntfy` (Optional)
+
+Charon's background Session Health Check monitors your active providers while all tuners are idle and automatically refreshes tokens/cookies across Tuners 1–4. If a provider session expires or requires re-authentication, Charon can send an **alerts-only** push notification to your phone or desktop via [ntfy](https://ntfy.sh) (public `ntfy.sh` or a self-hosted `ntfy` server):
+
+1. **Subscribe to a Topic on Your Device:**
+   - Install the **ntfy** app on iOS/Android (or open the web app) and subscribe to a unique, hard-to-guess topic name (1–64 characters using letters, numbers, `-`, or `_`—for example, `charon-alerts-9482a1`).
+2. **Configure `ntfy` in Charon:**
+   - Open the Charon dashboard and locate the **`ntfy`** settings row:
+     - **ntfy Topic:** Enter your chosen topic name (leave blank to keep `ntfy` alerts disabled).
+     - **Server:** Leave as `https://ntfy.sh` for the free public service, or enter your self-hosted `ntfy` server URL (`https://` is required for public servers; `http://` is permitted for local/private LAN addresses).
+     - **Token (opt):** Leave blank for standard unreserved `ntfy.sh` topics, or enter a Bearer access token (`tk_...`) if your self-hosted server or reserved topic requires authentication.
+   - Click **Save ntfy** (or press **Enter**). The status indicator will switch to **`Saved ✓ (Active)`**.
+3. **Alert Behavior:**
+   - **Alerts-Only:** Push notifications fire only when a provider session is confirmed **expired** or fails two consecutive health checks (`strike 2/2`). Healthy checks and routine auto-renewals (such as Spectrum TV token refreshes) do not generate notification noise.
+   - **Manual Test:** Right-click the Charon System Tray icon and select **Check Provider Sessions Now** to run an immediate idle check.
+   
+   ---
+
 ### Performance & Headless Server Recommendations
 
 - **HDMI Dummy Plug:** If running Charon on a headless machine or mini PC, plug in an HDMI display emulator set to **1280x720** (or **1920x1080**) at **59.94 Hz Progressive** with **100% DPI Scaling**. This keeps the Windows Desktop Window Manager (DWM) hardware compositing at broadcast-accurate frame rates without sleeping.
