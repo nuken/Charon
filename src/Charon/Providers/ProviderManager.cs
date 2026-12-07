@@ -191,7 +191,7 @@ public class ProviderManager
 			: isPhilo
             ? "https://www.philo.com/player"
             : isWbd
-            ? "https://watch.hgtv.com/channel/hgtv"
+            ? "https://play.hgtv.com"
 			: isCnn
             ? "https://www.cnn.com/live"
 			: isNbc 
@@ -257,7 +257,7 @@ public class ProviderManager
                         "name": "HGTV",
                         "channelNumber": "229",
                         "stationId": "49788",
-                        "url": "https://watch.hgtv.com/channel/hgtv",
+                        "url": "https://play.hgtv.com/channel/watch/feacfe77-bf9d-516e-9d58-c569aa480ef6/9d92ed06-a934-5b4e-91a7-8565263b7e8a",
                         "isHidden": true
                       },
                       {
@@ -265,7 +265,7 @@ public class ProviderManager
                         "name": "Food Network",
                         "channelNumber": "231",
                         "stationId": "50747",
-                        "url": "https://watch.hgtv.com/channel/food-network",
+                        "url": "https://play.hgtv.com/channel/watch/74a61a6b-5cbe-5a4a-b6ce-30e7477fc6d6/5b722c6f-6739-5570-a9e9-5285bd0ee305",
                         "isHidden": true
                       },
                       {
@@ -273,7 +273,7 @@ public class ProviderManager
                         "name": "TLC",
                         "channelNumber": "280",
                         "stationId": "57391",
-                        "url": "https://watch.hgtv.com/channel/tlc",
+                        "url": "https://play.hgtv.com/channel/watch/b6b72b25-2aa8-55ec-bf74-e877d6441a39/63e458bd-dcb6-5e3a-8c72-571f70a12559",
                         "isHidden": true
                       },
                       {
@@ -281,7 +281,7 @@ public class ProviderManager
                         "name": "Investigation Discovery",
                         "channelNumber": "285",
                         "stationId": "65342",
-                        "url": "https://watch.hgtv.com/channel/investigation-discovery",
+                        "url": "https://play.hgtv.com/channel/watch/22bd3c3f-9e7b-5706-ac7b-998d1ab30408/58a2b393-1779-575c-843c-47a622d10cb2",
                         "isHidden": true
                       },
                       {
@@ -289,7 +289,7 @@ public class ProviderManager
                         "name": "Discovery Channel",
                         "channelNumber": "278",
                         "stationId": "56905",
-                        "url": "https://watch.hgtv.com/channel/discovery",
+                        "url": "https://play.hgtv.com/channel/watch/94d97d27-d193-57ab-9d10-e9ffdc2e7c2e/ce3cc4f8-1a5d-599a-9ec2-b6577571c377",
                         "isHidden": true
                       },
                       {
@@ -297,7 +297,7 @@ public class ProviderManager
                         "name": "Cooking Channel",
                         "channelNumber": "232",
                         "stationId": "68065",
-                        "url": "https://watch.hgtv.com/channel/cooking-channel",
+                        "url": "https://play.hgtv.com/channel/watch/35e57b0b-3349-5b8d-a966-92b06805963d/d8dd56b9-2294-508e-9c4e-3ad99b83df1f",
                         "isHidden": true
                       },
                       {
@@ -305,7 +305,7 @@ public class ProviderManager
                         "name": "Travel Channel",
                         "channelNumber": "277",
                         "stationId": "59303",
-                        "url": "https://watch.hgtv.com/channel/travel-channel",
+                        "url": "https://play.hgtv.com/channel/watch/0a57401d-440b-5269-8123-d167a9bbfd22/0ddcc2f9-8d69-5f67-b1ee-37e4e70e1420",
                         "isHidden": true
                       },
                       {
@@ -313,7 +313,7 @@ public class ProviderManager
                         "name": "Magnolia Network",
                         "channelNumber": "230",
                         "stationId": "67454",
-                        "url": "https://watch.hgtv.com/channel/magnolia-network",
+                        "url": "https://play.hgtv.com/channel/watch/39353242-4d37-5d87-90fd-9e871f8b4c4b/805a4518-570a-5443-b8c1-9897f9cd1c9f",
                         "isHidden": true
                       },
                       {
@@ -321,7 +321,7 @@ public class ProviderManager
                         "name": "OWN",
                         "channelNumber": "279",
                         "stationId": "70388",
-                        "url": "https://watch.hgtv.com/channel/own",
+                        "url": "https://play.hgtv.com/channel/watch/2cfeb597-8b94-5da6-a0e4-71eb1c642e05/81ba3117-9ee2-5a47-9985-3a7c75e5ed84",
                         "isHidden": true
                       },
                       {
@@ -329,7 +329,7 @@ public class ProviderManager
                         "name": "Animal Planet",
                         "channelNumber": "282",
                         "stationId": "57394",
-                        "url": "https://watch.hgtv.com/channel/animal-planet",
+                        "url": "https://play.hgtv.com/channel/watch/7e7bd857-cc94-54f1-861e-2ca4530f83f1/d036e118-4ce3-5551-8865-da667a96cf70",
                         "isHidden": true
                       },
                       {
@@ -337,7 +337,7 @@ public class ProviderManager
                         "name": "Discovery Life",
                         "channelNumber": "261",
                         "stationId": "92204",
-                        "url": "https://watch.hgtv.com/channel/discovery-life",
+                        "url": "https://play.hgtv.com/channel/watch/b827b371-d014-56db-8afe-31ec349edce7/642842e6-d3d3-5b35-aa8d-9ca27cc03c45",
                         "isHidden": true
                       },
                       {
@@ -345,7 +345,7 @@ public class ProviderManager
                         "name": "Science Channel",
                         "channelNumber": "284",
                         "stationId": "57390",
-                        "url": "https://watch.hgtv.com/channel/science",
+                        "url": "https://play.hgtv.com/channel/watch/dc691f6e-bd38-5851-8766-42f3daa9e783/cc869548-280b-5192-999e-a40df150d7dc",
                         "isHidden": true
                       },
                       {
@@ -353,7 +353,7 @@ public class ProviderManager
                         "name": "American Heroes Channel",
                         "channelNumber": "287",
                         "stationId": "78808",
-                        "url": "https://watch.hgtv.com/channel/ahc",
+                        "url": "https://play.hgtv.com/channel/watch/81d80b5e-1ff7-5eee-9eb0-d29e60e6d17e/a365f938-9ed2-553c-8de0-fee91e2b5955",
                         "isHidden": true
                       },
                       {
@@ -361,7 +361,7 @@ public class ProviderManager
                         "name": "MotorTrend",
                         "channelNumber": "281",
                         "stationId": "31046",
-                        "url": "https://watch.hgtv.com/channel/motortrend",
+                        "url": "https://play.hgtv.com/channel/watch/4d095f96-5c07-5059-8d62-ee9357d6eef0/817e9684-2cab-569a-90a4-15bf791f8e27",
                         "isHidden": true
                       },
                       {
@@ -369,7 +369,7 @@ public class ProviderManager
                         "name": "Destination America",
                         "channelNumber": "286",
                         "stationId": "60468",
-                        "url": "https://watch.hgtv.com/channel/destination-america",
+                        "url": "https://play.hgtv.com/channel/watch/e601c8ce-c38b-5b6c-9863-57dfdf86132e/61940ae5-5e39-5162-9424-3fa3cc8776f5",
                         "isHidden": true
                       }
                     ]
@@ -2927,8 +2927,14 @@ public class ProviderManager
             };
             File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, JsonOptions), new UTF8Encoding(false));
         }
-		
-		if (isNbc)
+
+        if (isWbd && string.Equals(manifest.LoginUrl?.Trim(), "https://watch.hgtv.com/channel/hgtv", StringComparison.OrdinalIgnoreCase))
+        {
+            manifest.LoginUrl = "https://play.hgtv.com";
+            File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, JsonOptions), new UTF8Encoding(false));
+        }
+
+        if (isNbc)
         {
             const string nbcStyleCss = """
                 html, body {

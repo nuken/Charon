@@ -3,6 +3,6 @@
   "name": "WB-Discovery (TVE)",
   "groupTitle": "WB-Discovery (TVE)",
   "enabled": true,
-  "loginUrl": "https://watch.hgtv.com/channel/hgtv",
+  "loginUrl": "https://play.hgtv.com/",
   "tuneScriptDelayMs": 1500
 }

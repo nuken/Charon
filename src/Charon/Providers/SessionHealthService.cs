@@ -241,6 +241,9 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
                         bool isEspn = provider.Manifest.Id.Contains("espn", StringComparison.OrdinalIgnoreCase);
                         bool isDisneyNow = provider.Manifest.Id.Contains("disneynow", StringComparison.OrdinalIgnoreCase);
 						bool isSpectrum = provider.Manifest.Id.Contains("spectrum", StringComparison.OrdinalIgnoreCase);
+                        bool isAeFamily = provider.Manifest.Id.Contains("aetv", StringComparison.OrdinalIgnoreCase) ||
+                                          provider.Manifest.Id.Contains("history", StringComparison.OrdinalIgnoreCase) ||
+                                          provider.Manifest.Id.Contains("lifetime", StringComparison.OrdinalIgnoreCase);
                         bool isTurner = provider.Manifest.Id.Contains("tbs", StringComparison.OrdinalIgnoreCase) ||
                                         provider.Manifest.Id.Contains("tnt", StringComparison.OrdinalIgnoreCase) ||
                                         provider.Manifest.Id.Contains("trutv", StringComparison.OrdinalIgnoreCase);
@@ -253,14 +256,14 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
                             ? "https://www.cbs.com/live-tv/stream/tveverywhere/"
                             : isCnn
                                 ? "https://www.cnn.com/videos/live"
-                                : (isEspn || isTurner || isDisneyNow)
+                                : (isEspn || isTurner || isDisneyNow || isAeFamily)
                                     ? firstVisibleUrl
                                     : provider.Manifest.LoginUrl;
 
                         await SendCdpCommandAsync(activeWs, cmdId++, "Page.navigate", new { url = checkUrl }, ct);
 
                         string? json = null;
-                        if (isCnn || isCbs || isEspn || isSpectrum || isTurner || isDisneyNow)
+                        if (isCnn || isCbs || isEspn || isSpectrum || isTurner || isDisneyNow || isAeFamily)
                         {
                             // Give heavy TVE players & Spectrum's guide 4s to commit navigation before polling
                             await Task.Delay(TimeSpan.FromSeconds(4), ct);
@@ -317,7 +320,7 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
                             }
 
                             // Let live TVE streams actually run for 8s after [OK] so refreshed tokens/cookies settle before unloading
-                            if ((isCnn || isCbs || isEspn || isTurner || isDisneyNow) &&
+                            if ((isCnn || isCbs || isEspn || isTurner || isDisneyNow || isAeFamily) &&
                                 !string.IsNullOrWhiteSpace(json) &&
                                 json.Contains("\"state\":\"ok\"", StringComparison.Ordinal))
                             {
@@ -333,7 +336,7 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
                             }
 
                             // Unload active video/DRM stream before navigating to the next provider
-                            if ((isCnn || isCbs || isEspn || isTurner || isDisneyNow) && ws is { State: WebSocketState.Open })
+                            if ((isCnn || isCbs || isEspn || isTurner || isDisneyNow || isAeFamily) && ws is { State: WebSocketState.Open })
                             {
                                 try
                                 {
@@ -843,6 +846,40 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
             return JSON.stringify({
               state: 'pending',
               detail: `url=${location.pathname}${location.search} video=${v ? (v.id || 'yes') : 'none'} paused=${v ? v.paused : 'n/a'} text="${snippet}"`
+            });
+          }
+          // 2f. A&E / History / Lifetime: detect TV provider sign-in overlay immediately; otherwise require active stream playback
+          if (id.includes('aetv') || id.includes('history') || id.includes('lifetime')) {
+            const bodyText = document.body?.innerText || '';
+            if (/sign in with your tv provider|a supported cable or streaming tv package/i.test(bodyText)) {
+              return JSON.stringify({ state: 'expired', detail: 'A+E TV provider sign-in required' });
+            }
+
+            const videos = Array.from(document.querySelectorAll('video'));
+            const hasPlayingVideo = videos.some(v => !v.paused && v.readyState >= 2 && v.currentTime >= 2);
+            if (hasPlayingVideo) {
+              return JSON.stringify({ state: 'ok', detail: `stream playing (${location.pathname})` });
+            }
+
+            const now = Date.now();
+            if (now - (window.__charonAeHealthPlayAt || 0) > 2000) {
+              window.__charonAeHealthPlayAt = now;
+              const playBtn = document.querySelector(
+                'button[aria-label*="Play" i], button[title*="Play" i], [class*="play" i]'
+              );
+              if (playBtn) playBtn.click();
+              for (const v of videos) {
+                if (v.paused) {
+                  v.muted = true;
+                  v.play().catch(() => {});
+                }
+              }
+            }
+
+            const snippet = bodyText.replace(/\s+/g, ' ').trim().slice(0, 90);
+            return JSON.stringify({
+              state: 'pending',
+              detail: `url=${location.pathname} videos=${videos.length} text="${snippet}"`
             });
           }
           // 3. Common redirect-to-login paths across YTTV, Hulu, Fubo, Sling, Philo, TVE sites
