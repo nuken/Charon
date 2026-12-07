@@ -164,6 +164,15 @@ public sealed class CharonServer : IAsyncDisposable
             if (root.TryGetProperty("lastSelectedProviderId", out var provProp))
                 _config.LastSelectedProviderId = provProp.GetString()?.Trim() ?? string.Empty;
 
+            // Accepts an array of origins or one comma/space-separated string. Invalid entries are dropped.
+            if (root.TryGetProperty("trustedOrigins", out var originsProp))
+            {
+                IEnumerable<string?> raw = originsProp.ValueKind == JsonValueKind.Array
+                    ? originsProp.EnumerateArray().Select(e => e.GetString())
+                    : (originsProp.GetString() ?? string.Empty).Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries);
+                _config.TrustedOrigins = raw.Select(CharonConfig.NormalizeOrigin).OfType<string>().Distinct().ToList();
+            }
+
             _config.Save();
             TunersChanged?.Invoke();
             ConfigOrLineupChanged?.Invoke();
@@ -249,37 +258,66 @@ public sealed class CharonServer : IAsyncDisposable
                 return;
             }
 
-            int tunerId = AcquireTunerSlot($"{provider.Manifest.Name}: {channel.Name}");
-            if (tunerId == -1)
+            await ServeStreamAsync(ctx, provider, channel);
+        });
+
+        // 5. External Tune Endpoint: lets another app (e.g. FastChannels) use Charon as its encoder.
+        //    GET /stream/url?u=<url-encoded page>[&provider=<id>][&name=<label>]
+        //    The page's origin must be listed in Trusted Origins. With ?provider=, that provider's
+        //    tune.js/style.css are injected; without it the page is captured as-is.
+        _app.MapGet("/stream/url", async (HttpContext ctx) =>
+        {
+            string rawUrl = ctx.Request.Query["u"].ToString();
+            if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var pageUri) ||
+                (pageUri.Scheme != Uri.UriSchemeHttp && pageUri.Scheme != Uri.UriSchemeHttps))
             {
-                _log($"[Server] All {_config.MaxConcurrentTuners} tuner slots are busy. Rejecting tune for {channel.Name}.");
-                ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-                ctx.Response.Headers.RetryAfter = "5";
-                await ctx.Response.WriteAsync("All tuner slots are currently in use.");
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await ctx.Response.WriteAsync("Query parameter 'u' must be an absolute http(s) URL.");
                 return;
             }
 
-            try
+            if (!_config.IsTrustedOrigin(pageUri))
             {
-                ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
-                ctx.Response.StatusCode = StatusCodes.Status200OK;
-                ctx.Response.ContentType = "video/mp2t";
-                ctx.Response.Headers.CacheControl = "no-cache, no-store";
-
-                await ctx.Response.StartAsync(ctx.RequestAborted);
-
-                await _tuner.StreamChannelAsync(
-                    tunerId,
-                    provider,
-                    channel,
-                    ctx.Response.Body,
-                    _log,
-                    ctx.RequestAborted);
+                string origin = CharonConfig.NormalizeOrigin(pageUri.AbsoluteUri) ?? pageUri.Host;
+                _log($"[Server] Rejected external tune: {origin} is not in Trusted Origins.");
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsync($"Origin '{origin}' is not in Charon's Trusted Origins.");
+                return;
             }
-            finally
+
+            string providerId = ctx.Request.Query["provider"].ToString().Trim();
+            LoadedProvider? provider;
+            if (string.IsNullOrEmpty(providerId))
             {
-                ReleaseTunerSlot(tunerId);
+                provider = new LoadedProvider
+                {
+                    Manifest = new ProviderManifest { Id = "external", Name = "External", GroupTitle = "External", TuneScriptDelayMs = 1000 },
+                    Channels = [],
+                    FolderPath = string.Empty
+                };
             }
+            else
+            {
+                provider = _providers.Providers.FirstOrDefault(p =>
+                    p.Manifest.Enabled && p.Manifest.Id.Equals(providerId, StringComparison.OrdinalIgnoreCase));
+                if (provider is null)
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                    await ctx.Response.WriteAsync($"Provider '{providerId}' not found.");
+                    return;
+                }
+            }
+
+            string name = ctx.Request.Query["name"].ToString().Trim();
+            var channel = new ProviderChannel
+            {
+                Id = "external",
+                Name = string.IsNullOrEmpty(name) ? pageUri.Host + pageUri.AbsolutePath : name,
+                // AbsoluteUri is escaped (no quotes/spaces), so it is safe inside Chrome's quoted --app argument.
+                Url = pageUri.AbsoluteUri
+            };
+
+            await ServeStreamAsync(ctx, provider, channel);
         });
 
         await _app.StartAsync();
@@ -301,8 +339,44 @@ public sealed class CharonServer : IAsyncDisposable
         channelsDvrIp = _config.ChannelsDvrIp,
         channelsDvrPort = _config.ChannelsDvrPort,
         lastSelectedProviderId = _config.LastSelectedProviderId,
+        trustedOrigins = _config.ResolvedTrustedOrigins,
         activeTuners = _activeTuners.ToDictionary(k => k.Key, v => v.Value)
     };
+
+    private async Task ServeStreamAsync(HttpContext ctx, LoadedProvider provider, ProviderChannel channel)
+    {
+        int tunerId = AcquireTunerSlot($"{provider.Manifest.Name}: {channel.Name}");
+        if (tunerId == -1)
+        {
+            _log($"[Server] All {_config.MaxConcurrentTuners} tuner slots are busy. Rejecting tune for {channel.Name}.");
+            ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            ctx.Response.Headers.RetryAfter = "5";
+            await ctx.Response.WriteAsync("All tuner slots are currently in use.");
+            return;
+        }
+
+        try
+        {
+            ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            ctx.Response.StatusCode = StatusCodes.Status200OK;
+            ctx.Response.ContentType = "video/mp2t";
+            ctx.Response.Headers.CacheControl = "no-cache, no-store";
+
+            await ctx.Response.StartAsync(ctx.RequestAborted);
+
+            await _tuner.StreamChannelAsync(
+                tunerId,
+                provider,
+                channel,
+                ctx.Response.Body,
+                _log,
+                ctx.RequestAborted);
+        }
+        finally
+        {
+            ReleaseTunerSlot(tunerId);
+        }
+    }
 
     private int AcquireTunerSlot(string description)
     {
@@ -441,6 +515,10 @@ public sealed class CharonServer : IAsyncDisposable
       <input id="txtDvrIp" type="text" placeholder="192.168.1.x" style="width:115px" onchange="saveSettings()"/>
       <input id="txtDvrPort" type="number" style="width:70px" onchange="saveSettings()"/>
     </div>
+    <div title="Origins another app (e.g. FastChannels) may tune through /stream/url. Chrome treats them as secure so DRM works over http. Comma-separated.">
+      <label>Trusted Origins:</label>
+      <input id="txtTrustedOrigins" type="text" placeholder="http://192.168.1.20:5523" style="width:230px" onchange="saveSettings()"/>
+    </div>
   </div>
 
   <!-- Workspace Tabs -->
@@ -517,6 +595,7 @@ async function loadStatus() {
     if (document.activeElement.id !== 'txtY') document.getElementById('txtY').value = d.customY;
     if (document.activeElement.id !== 'txtDvrIp') document.getElementById('txtDvrIp').value = d.channelsDvrIp || '';
     if (document.activeElement.id !== 'txtDvrPort') document.getElementById('txtDvrPort').value = d.channelsDvrPort || 8089;
+    if (document.activeElement.id !== 'txtTrustedOrigins') document.getElementById('txtTrustedOrigins').value = (d.trustedOrigins || []).join(', ');
     if (d.lastSelectedProviderId) {
       savedProviderId = d.lastSelectedProviderId;
       localStorage.setItem('charon_selected_provider', savedProviderId);
@@ -667,6 +746,7 @@ async function saveSettings() {
       customY: parseInt(document.getElementById('txtY').value) || 0,
       channelsDvrIp: document.getElementById('txtDvrIp').value,
       channelsDvrPort: parseInt(document.getElementById('txtDvrPort').value) || 8089,
+      trustedOrigins: document.getElementById('txtTrustedOrigins').value,
       lastSelectedProviderId: document.getElementById('cmbProviders').value
     })
   });

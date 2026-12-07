@@ -35,6 +35,29 @@ public class CharonConfig
     public string NtfyServerUrl { get; set; } = "https://ntfy.sh";
     public string NtfyTopic { get; set; } = string.Empty;
     public string NtfyAccessToken { get; set; } = string.Empty;
+    // Origins (scheme://host[:port]) another app may ask Charon to tune via /stream/url, e.g. a
+    // FastChannels server at http://192.168.1.20:5523. Chrome also treats these origins as secure,
+    // so DRM (EME/Widevine) works on their pages even over plain http on the LAN.
+    public List<string> TrustedOrigins { get; set; } = [];
+
+    /// <summary>Returns "scheme://host[:port]" (lower-case, default port omitted), or null if not an http(s) URL.</summary>
+    public static string? NormalizeOrigin(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) ||
+            !Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            string.IsNullOrEmpty(uri.Host))
+            return null;
+
+        return uri.GetLeftPart(UriPartial.Authority).ToLowerInvariant();
+    }
+
+    [JsonIgnore]
+    public IReadOnlyList<string> ResolvedTrustedOrigins =>
+        TrustedOrigins.Select(NormalizeOrigin).OfType<string>().Distinct().ToList();
+
+    public bool IsTrustedOrigin(Uri uri) =>
+        NormalizeOrigin(uri.AbsoluteUri) is { } origin && ResolvedTrustedOrigins.Contains(origin);
 
     [JsonIgnore]
     public string ResolvedLanIp { get; private set; } = "127.0.0.1";
