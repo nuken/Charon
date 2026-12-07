@@ -147,6 +147,11 @@ public sealed class ChromeTuner
             "--no-default-browser-check"
         ]);
 
+        // Let pages from trusted origins (e.g. a FastChannels server on the LAN) use EME/Widevine over http.
+        var trustedOrigins = _config.ResolvedTrustedOrigins;
+        if (trustedOrigins.Count > 0)
+            chromeArgs += $" --unsafely-treat-insecure-origin-as-secure=\"{string.Join(",", trustedOrigins)}\"";
+
         logCallback?.Invoke($"[Tuner {tunerId}] Launching Chrome (Ext v{extVersion}) for {provider.Manifest.Name} -> {channel.Name}...");
 
         using var chromeProcess = Process.Start(new ProcessStartInfo
