@@ -135,6 +135,18 @@
                             Padding="10,4" Background="#0284C7" Foreground="White" FontWeight="SemiBold" BorderThickness="0" Margin="0,0,10,0"/>
 
                     <TextBlock x:Name="TxtNtfyStatus" Text="Disabled" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#A1A1AA"/>
+                </WrapPanel>				   
+                <WrapPanel VerticalAlignment="Center" Margin="0,10,0,0">
+                    <TextBlock Text="Trusted Origins:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox x:Name="TxtTrustedOrigins" Width="430" Height="26" VerticalContentAlignment="Center" Margin="0,0,10,0"
+                             Background="#09090B" Foreground="#F4F4F5" BorderBrush="#3F3F46" BorderThickness="1" Padding="6,0"
+                             KeyDown="TrustedOrigins_KeyDown"
+                             ToolTip="Comma-separated origins (e.g. http://192.168.1.20:5523) allowed to tune via /stream/url and use Widevine DRM over HTTP on your LAN."/>
+
+                    <Button x:Name="BtnSaveTrustedOrigins" Content="Save Origins" Click="BtnSaveTrustedOrigins_Click"
+                            Padding="10,4" Background="#0284C7" Foreground="White" FontWeight="SemiBold" BorderThickness="0" Margin="0,0,10,0"/>
+
+                    <TextBlock x:Name="TxtTrustedOriginsStatus" Text="None" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#A1A1AA"/>
                 </WrapPanel>
             </StackPanel>
         </Border>

@@ -104,6 +104,8 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
         TxtNtfyServer.Text = _config.NtfyServerUrl;
         PwdNtfyToken.Password = _config.NtfyAccessToken;
         UpdateNtfyStatusBadge(savedJustNow: false);
+        TxtTrustedOrigins.Text = string.Join(", ", _config.ResolvedTrustedOrigins);
+        UpdateTrustedOriginsStatusBadge(savedJustNow: false);
         TxtAppVersion.Text = $"v{GetCurrentAppVersion()}";
 
         SelectComboItem(CmbResolution, _config.Enable1080p ? "1080p" : "720p");
@@ -221,6 +223,61 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
         {
             TxtNtfyStatus.Text = savedJustNow ? "Saved ✓ (Active)" : "Active ✓";
             TxtNtfyStatus.Foreground = new System.Windows.Media.SolidColorBrush(
+                (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#4ADE80"));
+        }
+    }
+	
+	private void TrustedOrigins_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter)
+        {
+            SaveTrustedOrigins();
+            e.Handled = true;
+        }
+    }
+
+    private void BtnSaveTrustedOrigins_Click(object sender, RoutedEventArgs e)
+    {
+        SaveTrustedOrigins();
+    }
+
+    private void SaveTrustedOrigins()
+    {
+        if (_isInitializing) return;
+
+        var normalized = (TxtTrustedOrigins.Text ?? string.Empty)
+            .Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(CharonConfig.NormalizeOrigin)
+            .OfType<string>()
+            .Distinct()
+            .ToList();
+
+        _config.TrustedOrigins = normalized;
+        _config.Save();
+
+        TxtTrustedOrigins.Text = string.Join(", ", _config.ResolvedTrustedOrigins);
+        UpdateTrustedOriginsStatusBadge(savedJustNow: true);
+
+        AppendLog(normalized.Count == 0
+            ? "[Config] Trusted Origins cleared (/stream/url external tuning disabled)."
+            : $"[Config] Saved Trusted Origins: {string.Join(", ", normalized)}");
+    }
+
+    private void UpdateTrustedOriginsStatusBadge(bool savedJustNow)
+    {
+        int count = _config.ResolvedTrustedOrigins.Count;
+        if (count == 0)
+        {
+            TxtTrustedOriginsStatus.Text = "None";
+            TxtTrustedOriginsStatus.Foreground = new System.Windows.Media.SolidColorBrush(
+                (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#A1A1AA"));
+        }
+        else
+        {
+            TxtTrustedOriginsStatus.Text = savedJustNow
+                ? $"Saved ✓ ({count})"
+                : $"{count} active ✓";
+            TxtTrustedOriginsStatus.Foreground = new System.Windows.Media.SolidColorBrush(
                 (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#4ADE80"));
         }
     }
