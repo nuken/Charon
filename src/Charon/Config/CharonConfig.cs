@@ -104,9 +104,13 @@ public class CharonConfig
 
     public void ResolveRuntimeValues()
     {
-        ResolvedLanIp = (string.IsNullOrWhiteSpace(LanIp) || LanIp.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        bool useAutoIp = string.IsNullOrWhiteSpace(LanIp) ||
+                         LanIp.Equals("auto", StringComparison.OrdinalIgnoreCase) ||
+                         LanIp.Trim() == "0.0.0.0";
+
+        ResolvedLanIp = useAutoIp
             ? DetectLocalLanIp()
-            : LanIp;
+            : LanIp.Trim();
 
         ResolvedPort = FindNextAvailablePort(Port);
         if (ResolvedPort != Port)
@@ -120,30 +124,37 @@ public class CharonConfig
             : ChromePath;
     }
 
+    private static bool IsUsableLanIPv4(IPAddress address) =>
+        address.AddressFamily == AddressFamily.InterNetwork &&
+        !IPAddress.IsLoopback(address) &&
+        !address.Equals(IPAddress.Any) &&
+        !address.ToString().StartsWith("169.254.", StringComparison.Ordinal);
+
     private static string DetectLocalLanIp()
     {
         try
         {
             using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0);
             socket.Connect("8.8.8.8", 65530);
-            if (socket.LocalEndPoint is IPEndPoint endPoint)
+            if (socket.LocalEndPoint is IPEndPoint endPoint && IsUsableLanIPv4(endPoint.Address))
             {
                 return endPoint.Address.ToString();
             }
         }
         catch
         {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (ni.OperationalStatus != OperationalStatus.Up ||
-                    ni.NetworkInterfaceType == NetworkInterfaceType.Loopback)
-                    continue;
+        }
 
-                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
-                {
-                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
-                        return ua.Address.ToString();
-                }
+        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (ni.OperationalStatus != OperationalStatus.Up ||
+                ni.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                continue;
+
+            foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+            {
+                if (IsUsableLanIPv4(ua.Address))
+                    return ua.Address.ToString();
             }
         }
 

@@ -83,7 +83,8 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
             AppendLog($"[Init] Providers Path: {_providers.ProvidersRoot}");
             AppendLog($"[Init] Chrome Path: {_config.ResolvedChromePath}");
             await _server.StartAsync();
-			_healthService.Start();
+            TxtM3uUrl.Text = $"http://{_config.ResolvedLanIp}:{_config.ResolvedPort}/playlist.m3u";
+            _healthService.Start();
         };
 
         Closing += OnWindowClosing;
@@ -107,6 +108,7 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
         TxtTrustedOrigins.Text = string.Join(", ", _config.ResolvedTrustedOrigins);
         UpdateTrustedOriginsStatusBadge(savedJustNow: false);
         TxtAppVersion.Text = $"v{GetCurrentAppVersion()}";
+        TxtM3uUrl.Text = $"http://{_config.ResolvedLanIp}:{_config.ResolvedPort}/playlist.m3u";
 
         SelectComboItem(CmbResolution, _config.Enable1080p ? "1080p" : "720p");
         SelectComboItem(CmbMaxTuners, _config.MaxConcurrentTuners.ToString());
