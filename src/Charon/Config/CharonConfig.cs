@@ -112,16 +112,46 @@ public class CharonConfig
             ? DetectLocalLanIp()
             : LanIp.Trim();
 
-        ResolvedPort = FindNextAvailablePort(Port);
-        if (ResolvedPort != Port)
-        {
-            Port = ResolvedPort;
-            Save();
-        }
+        // Give an exiting/updating instance a moment to release the saved port,
+        // and never overwrite the user's saved Port in config.json on a temporary fallback.
+        ResolvedPort = ResolveAvailablePort(Port);
 
         ResolvedChromePath = (string.IsNullOrWhiteSpace(ChromePath) || ChromePath.Equals("auto", StringComparison.OrdinalIgnoreCase))
             ? DetectChromeExecutable()
             : ChromePath;
+    }
+
+    private static int ResolveAvailablePort(int preferredPort)
+    {
+        // Retry preferred port for up to ~3 seconds in case a previous instance is still shutting down
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            if (IsPortAvailable(preferredPort))
+                return preferredPort;
+
+            Thread.Sleep(250);
+        }
+
+        return FindNextAvailablePort(preferredPort + 1);
+    }
+
+    private static bool IsPortAvailable(int port)
+    {
+        var activeListeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+        if (activeListeners.Any(e => e.Port == port))
+            return false;
+
+        try
+        {
+            using var listener = new TcpListener(IPAddress.Any, port);
+            listener.Start();
+            listener.Stop();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool IsUsableLanIPv4(IPAddress address) =>
@@ -163,29 +193,15 @@ public class CharonConfig
 
     private static int FindNextAvailablePort(int startingPort)
     {
-        var activeListeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
-        var usedPorts = new HashSet<int>(activeListeners.Select(e => e.Port));
-
         for (int port = startingPort; port < 49150; port++)
         {
-            if (usedPorts.Contains(port))
-                continue;
-
-            try
-            {
-                using var listener = new TcpListener(IPAddress.Any, port);
-                listener.Start();
-                listener.Stop();
+            if (IsPortAvailable(port))
                 return port;
-            }
-            catch
-            {
-            }
         }
 
         return startingPort;
     }
-
+	
     private static string DetectChromeExecutable()
     {
         string[] candidatePaths =
