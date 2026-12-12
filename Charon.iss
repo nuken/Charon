@@ -1,5 +1,5 @@
 #define MyAppName "Charon"
-#define MyAppVersion "1.1.7"
+#define MyAppVersion "1.1.8"
 #define MyAppPublisher "Charon"
 #define MyAppExeName "Charon.exe"
 
@@ -51,3 +51,13 @@ Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""Charon Stre
 
 ; Option to launch Charon at the end of installation
 Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec('taskkill.exe', '/F /IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(400);
+  Result := '';
+end;
