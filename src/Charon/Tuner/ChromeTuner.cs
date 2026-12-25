@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Charon.Config;
+using Charon.Diagnostics;
 using Charon.Providers;
 
 namespace Charon.Tuner;
@@ -152,7 +153,8 @@ public sealed class ChromeTuner
         if (trustedOrigins.Count > 0)
             chromeArgs += $" --unsafely-treat-insecure-origin-as-secure=\"{string.Join(",", trustedOrigins)}\"";
 
-        logCallback?.Invoke($"[Tuner {tunerId}] Launching Chrome (Ext v{extVersion}) for {provider.Manifest.Name} -> {channel.Name}...");
+        // The extension version is on every "BG_v..." line from the extension, so it isn't repeated here.
+        logCallback?.Invoke($"[Tuner {tunerId}] Launching Chrome for {provider.Manifest.Name} -> {channel.Name} ({ViewportHeight}p, {VideoBitrate / 1_000_000} Mbps)...");
 
         using var chromeProcess = Process.Start(new ProcessStartInfo
         {
@@ -165,6 +167,14 @@ public sealed class ChromeTuner
 
        Process? ffmpegProcess = null;
         int webmStreamActive = 0;
+        long bytesDelivered = 0;
+        bool endLogged = false;
+        string SessionStats()
+        {
+            double mb = bytesDelivered / (1024d * 1024);
+            string size = mb >= 1024 ? $"{mb / 1024:F2} GB" : $"{mb:F1} MB";
+            return $"after {SystemDiagnostics.FormatDuration(tuneTimer.Elapsed)}, {size} delivered";
+        }
 
         try
         {
@@ -199,16 +209,18 @@ public sealed class ChromeTuner
 
             _ = Task.Run(async () =>
             {
+                var stderrLog = logCallback is null ? null : new RepeatLineCollapser(logCallback, $"[FFmpeg {tunerId}] ");
                 try
                 {
                     while (!ct.IsCancellationRequested &&
                            await ffmpegProcess.StandardError.ReadLineAsync(ct) is { } line)
                     {
                         if (!string.IsNullOrWhiteSpace(line))
-                            logCallback?.Invoke($"[FFmpeg {tunerId}] {line}");
+                            stderrLog?.Add(line);
                     }
                 }
                 catch { }
+                finally { try { stderrLog?.Flush(); } catch { } }
             }, ct);
 
             // 3. Create bounded memory queue & dedicated FFmpeg stdin writer pump
@@ -238,14 +250,16 @@ public sealed class ChromeTuner
                 }
             }, ct);
 
-            // 4. Accept WebSocket stream connection from offscreen.js
-            var listenerTask = Task.Run(async () =>
+            // 4. Accept requests from the extension. /log is answered immediately; WebSocket upgrades are
+            //    queued for the stream receiver below. (When both ran on one loop, /log requests waited
+            //    behind an open WebSocket and only appeared after it closed.)
+            var wsRequests = Channel.CreateUnbounded<HttpListenerContext>();
+
+            _ = Task.Run(async () =>
             {
+                using var reg = ct.Register(() => { try { httpListener.Stop(); } catch { } });
                 try
                 {
-                    using var reg = ct.Register(() => { try { httpListener.Stop(); } catch { } });
-                    long totalBytesWritten = 0;
-
                     while (!ct.IsCancellationRequested)
                     {
                         var ctx = await httpListener.GetContextAsync();
@@ -260,44 +274,68 @@ public sealed class ChromeTuner
                             continue;
                         }
 
-                        if (ctx.Request.IsWebSocketRequest)
+                        if (ctx.Request.IsWebSocketRequest && wsRequests.Writer.TryWrite(ctx))
+                            continue;
+
+                        ctx.Response.StatusCode = 400;
+                        ctx.Response.Close();
+                    }
+                }
+                catch (Exception ex) when (ex is OperationCanceledException or HttpListenerException or ObjectDisposedException or InvalidOperationException)
+                {
+                }
+                catch (Exception ex)
+                {
+                    logCallback?.Invoke($"[Tuner {tunerId}] Listener error: {ex.Message}");
+                }
+                finally
+                {
+                    wsRequests.Writer.TryComplete();
+                }
+            }, ct);
+
+            // Receive the WebM stream from offscreen.js, one WebSocket at a time.
+            var streamReceiverTask = Task.Run(async () =>
+            {
+                try
+                {
+                    long totalBytesWritten = 0;
+
+                    await foreach (var ctx in wsRequests.Reader.ReadAllAsync(ct))
+                    {
+                        var wsWrapper = await ctx.AcceptWebSocketAsync(null, receiveBufferSize: 65536, keepAliveInterval: TimeSpan.FromSeconds(30));
+                        using var ws = wsWrapper.WebSocket;
+                        byte[] buffer = new byte[65536];
+                        bool loggedStart = false;
+
+                        while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
                         {
-                            var wsWrapper = await ctx.AcceptWebSocketAsync(null, receiveBufferSize: 65536, keepAliveInterval: TimeSpan.FromSeconds(30));
-                            using var ws = wsWrapper.WebSocket;
-                            byte[] buffer = new byte[65536];
-                            bool loggedStart = false;
-
-                            while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
-                            {
-                                var result = await ws.ReceiveAsync(buffer, ct);
-                                if (result.MessageType == WebSocketMessageType.Close)
-                                    break;
-
-                                if (result.Count > 0)
-                                {
-                                    if (!loggedStart)
-                                    {
-                                        loggedStart = true;
-                                        Volatile.Write(ref webmStreamActive, 1);
-                                        logCallback?.Invoke($"[Tuner {tunerId}] WebM stream active at +{tuneTimer.Elapsed.TotalSeconds:F1}s -> piping to FFmpeg...");
-                                    }
-
-                                    byte[] chunk = new byte[result.Count];
-                                    Buffer.BlockCopy(buffer, 0, chunk, 0, result.Count);
-
-                                    await pipeChannel.Writer.WriteAsync(chunk, ct);
-                                    totalBytesWritten += result.Count;
-                                }
-                            }
-
-                            if (totalBytesWritten > 0)
+                            var result = await ws.ReceiveAsync(buffer, ct);
+                            if (result.MessageType == WebSocketMessageType.Close)
                                 break;
+
+                            if (result.Count > 0)
+                            {
+                                if (!loggedStart)
+                                {
+                                    loggedStart = true;
+                                    Volatile.Write(ref webmStreamActive, 1);
+                                    logCallback?.Invoke($"[Tuner {tunerId}] WebM stream active at +{tuneTimer.Elapsed.TotalSeconds:F1}s -> piping to FFmpeg...");
+                                }
+
+                                byte[] chunk = new byte[result.Count];
+                                Buffer.BlockCopy(buffer, 0, chunk, 0, result.Count);
+
+                                await pipeChannel.Writer.WriteAsync(chunk, ct);
+                                totalBytesWritten += result.Count;
+                            }
                         }
-                        else
-                        {
-                            ctx.Response.StatusCode = 400;
-                            ctx.Response.Close();
-                        }
+
+                        if (totalBytesWritten > 0)
+                            break;
+
+                        if (!ct.IsCancellationRequested)
+                            logCallback?.Invoke($"[Tuner {tunerId}] Capture WebSocket closed at +{tuneTimer.Elapsed.TotalSeconds:F1}s without sending any data.");
                     }
                 }
                 catch (Exception ex) when (ex is OperationCanceledException or HttpListenerException or IOException or WebSocketException)
@@ -309,6 +347,7 @@ public sealed class ChromeTuner
                 }
                 finally
                 {
+                    wsRequests.Writer.TryComplete();
                     pipeChannel.Writer.TryComplete();
                 }
             }, ct);
@@ -321,9 +360,17 @@ public sealed class ChromeTuner
             while (!ct.IsCancellationRequested)
             {
                 int read = await ffmpegOut.ReadAsync(outBuf, ct);
-                if (read <= 0) break;
+                if (read <= 0)
+                {
+                    string exit = ffmpegProcess.WaitForExit(1000) ? $"FFmpeg exited (code {ffmpegProcess.ExitCode})" : "FFmpeg output ended";
+                    string cause = Volatile.Read(ref webmStreamActive) == 1 ? "Chrome capture ended" : "no capture data received";
+                    logCallback?.Invoke($"[Tuner {tunerId}] {exit}: {cause} ({channel.Name}) {SessionStats()}.");
+                    endLogged = true;
+                    break;
+                }
 
                 await outputStream.WriteAsync(outBuf.AsMemory(0, read), ct);
+                bytesDelivered += read;
 
                 if (!firstTsPacketLogged)
                 {
@@ -333,15 +380,20 @@ public sealed class ChromeTuner
                 }
             }
 
-            await listenerTask;
+            await streamReceiverTask;
             await ffmpegWriterTask;
         }
         catch (OperationCanceledException)
         {
-            logCallback?.Invoke($"[Tuner {tunerId}] Stream closed by client ({channel.Name}).");
+            logCallback?.Invoke($"[Tuner {tunerId}] Stream closed by client ({channel.Name}) {SessionStats()}.");
+            endLogged = true;
         }
         finally
         {
+            // Any other way out (an unexpected exception) still gets one end-of-stream line.
+            if (!endLogged)
+                logCallback?.Invoke($"[Tuner {tunerId}] Stream ended ({channel.Name}) {SessionStats()}.");
+
             try { httpListener.Stop(); } catch { }
 
             try
@@ -509,10 +561,27 @@ public sealed class ChromeTuner
                 int msgId = 10;
                 int recoveryAttempts = 0;
 
+                // Logs a Chrome update since the last tune, and Chrome's GPU/encoder status the first time
+                // this Chrome version is seen in this run (no connection is made after that).
+                void ProbeChromeInBackground() => _ = Task.Run(() =>
+                {
+                    string chromeVersion = SystemDiagnostics.CheckChromeVersion(_config.ResolvedChromePath, logCallback);
+                    return CdpDiagnostics.LogChromeCapabilitiesOnceAsync(browserWsUrl, chromeVersion, logCallback, ct);
+                }, ct);
+
                 async Task TriggerCaptureRecoveryAsync()
                 {
                     recoveryAttempts++;
                     logCallback?.Invoke($"[Tuner {tunerId}] No WebM stream after +{startupWatch.Elapsed.TotalSeconds:F1}s — reloading tab & extension (retry {recoveryAttempts}/2)...");
+
+                    // Quick look at the page before the reload wipes it. Hard 1s budget, no screenshot,
+                    // so a frozen page can't hold up the retry.
+                    await CdpDiagnostics.LogPageStateAsync(pageWsUrl, tunerId, $"before retry {recoveryAttempts}", screenshot: false, TimeSpan.FromSeconds(1), logCallback, ct);
+                    if (recoveryAttempts == 1)
+                        ProbeChromeInBackground();
+                    if (ws.State != WebSocketState.Open)
+                        logCallback?.Invoke($"[Tuner {tunerId}] CDP control connection is {ws.State}; the tab reload command cannot be sent.");
+
                     await SendCdpCommandAsync(ws, msgId++, "Page.reload", new { ignoreCache = false }, ct);
 					await Task.Delay(300, ct);
                     try { await TryLoadUnpackedExtensionAsync(100 + recoveryAttempts, unloadFirst: true); } catch { }
@@ -578,6 +647,24 @@ public sealed class ChromeTuner
                         await TriggerCaptureRecoveryAsync();
                     }
                 }
+
+                // Give the last retry a few seconds, then record the final state if capture never started.
+                if (!isStreamActive() && recoveryAttempts > 0)
+                {
+                    while (!isStreamActive() && startupWatch.Elapsed.TotalSeconds < 16)
+                        await Task.Delay(250, ct);
+
+                    if (!isStreamActive())
+                    {
+                        logCallback?.Invoke($"[Tuner {tunerId}] Capture failed: still no WebM stream at +{startupWatch.Elapsed.TotalSeconds:F1}s after {recoveryAttempts} retries.");
+                        // Nothing is waiting on recovery any more, so allow time for a screenshot.
+                        await CdpDiagnostics.LogPageStateAsync(pageWsUrl, tunerId, "after retries", screenshot: true, TimeSpan.FromSeconds(8), logCallback, ct);
+                    }
+                }
+
+                // After the startup window, so it never competes with the tune itself.
+                if (recoveryAttempts == 0)
+                    ProbeChromeInBackground();
 
                 await Task.Delay(Timeout.Infinite, ct);
             }
@@ -919,6 +1006,9 @@ public sealed class ChromeTuner
           isStarting = true;
           const wsPort = msg.wsPort;
           const log = (m) => fetch('http://127.0.0.1:' + wsPort + '/log?msg=' + encodeURIComponent('OFFSCREEN: ' + m)).catch(() => {});
+          const t0 = performance.now();
+          const since = () => '+' + Math.round(performance.now() - t0) + 'ms';
+          const trackState = (t) => t ? t.readyState + (t.muted ? '/muted' : '') : 'none';
 
           try {
             const stream = await navigator.mediaDevices.getUserMedia({
@@ -944,12 +1034,30 @@ public sealed class ChromeTuner
             chrome.runtime.sendMessage({ type: 'STREAM_LOCKED_OK' }).catch(() => {});
 
             const videoTrack = stream.getVideoTracks()[0];
+            const audioTrack = stream.getAudioTracks()[0];
             if (videoTrack && 'contentHint' in videoTrack) {
               videoTrack.contentHint = 'motion';
             }
 
+            const vs = videoTrack ? videoTrack.getSettings() : {};
+            log('Tab capture ready ' + since() + ': video ' + (vs.width || '?') + 'x' + (vs.height || '?') +
+                '@' + (vs.frameRate ? Math.round(vs.frameRate) : '?') + ' (' + trackState(videoTrack) + '), audio ' + trackState(audioTrack));
+
+            // A muted video track means the tab stopped producing frames (nothing is repainting).
+            let trackEvents = 0;
+            const trackLog = (m) => { if (trackEvents++ < 10) log(m + ' ' + since()); };
+            if (videoTrack) {
+              videoTrack.onmute = () => trackLog('Video track muted (tab is not producing frames)');
+              videoTrack.onunmute = () => trackLog('Video track unmuted');
+              videoTrack.onended = () => trackLog('Video track ended');
+            }
+            if (audioTrack) {
+              audioTrack.onended = () => trackLog('Audio track ended');
+            }
+
             const ws = new WebSocket('ws://127.0.0.1:' + wsPort + '/');
             ws.binaryType = 'arraybuffer';
+            ws.onerror = () => log('Stream WebSocket error ' + since());
 
             ws.onopen = () => {
               const mimeTypes = [
@@ -968,18 +1076,46 @@ public sealed class ChromeTuner
                 videoKeyFrameIntervalDuration: 2000
               });
 
+              let gotData = false;
               activeRecorder.ondataavailable = (e) => {
-                if (e.data && e.data.size > 0 && ws.readyState === WebSocket.OPEN) {
-                  ws.send(e.data);
+                if (e.data && e.data.size > 0) {
+                  gotData = true; // Charon logs "WebM stream active" when this data arrives
+                  if (ws.readyState === WebSocket.OPEN) {
+                    ws.send(e.data);
+                  }
                 }
               };
+              activeRecorder.onerror = (e) => {
+                const er = e && e.error;
+                log('MediaRecorder error ' + since() + ': ' + (er ? (er.name + ' ' + er.message) : 'unknown'));
+              };
+              activeRecorder.onstop = () => log('MediaRecorder stopped ' + since() + ' (video ' + trackState(videoTrack) + ', audio ' + trackState(audioTrack) + ')');
 
               activeRecorder.start(100);
+
+              // Only if nothing is flowing after 3s: report why, and whether this machine can encode
+              // the H.264 profile we picked (hardware and software). A healthy tune does no extra work.
+              setTimeout(() => {
+                if (gotData) return;
+                log('No recorder data ' + since() + ': recorder=' + (activeRecorder ? activeRecorder.state : 'none') +
+                    ', video=' + trackState(videoTrack) + ', audio=' + trackState(audioTrack));
+                log('Codec support: ' + mimeTypes.map((t) => (MediaRecorder.isTypeSupported(t) ? '+' : '-') + t.replace('video/webm;codecs=', '')).join(' '));
+
+                const codecMatch = /avc1\.[0-9A-Fa-f]{6}/.exec(mimeType);
+                if (codecMatch && typeof VideoEncoder !== 'undefined' && VideoEncoder.isConfigSupported) {
+                  const base = { codec: codecMatch[0], width: {{ViewportWidth}}, height: {{ViewportHeight}}, framerate: 60, bitrate: {{VideoBitrate}} };
+                  Promise.all(['prefer-hardware', 'prefer-software'].map((hw) =>
+                    VideoEncoder.isConfigSupported(Object.assign({ hardwareAcceleration: hw }, base))
+                      .then((r) => hw.replace('prefer-', '') + '=' + (r.supported ? 'yes' : 'no'))
+                      .catch((err) => hw.replace('prefer-', '') + '=error(' + (err && err.name) + ')')))
+                    .then((results) => log('H.264 encode ' + base.codec + ' ' + base.width + 'x' + base.height + '@60: ' + results.join(', ')));
+                }
+              }, 3000);
             };
           } catch (err) {
             activeRecorder = null;
             isStarting = false;
-            log('Retrying getUserMedia: ' + (err && err.message ? err.message : String(err)));
+            log('Retrying getUserMedia ' + since() + ': ' + (err && err.name ? err.name + ' ' : '') + (err && err.message ? err.message : String(err)));
             chrome.runtime.sendMessage({ type: 'RETRY_CAPTURE' }).catch(() => {});
           }
         });
