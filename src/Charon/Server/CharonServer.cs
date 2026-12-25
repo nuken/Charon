@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
 using Charon.Config;
+using Charon.Diagnostics;
 using Charon.Providers;
 using Charon.Tuner;
 
@@ -89,6 +90,9 @@ public sealed class CharonServer : IAsyncDisposable
         _app.MapGet("/api/status", () => Results.Ok(GetStatusPayload()));
 
         _app.MapGet("/api/logs", () => Results.Ok(_recentLogs.ToArray()));
+
+        // Plain-text environment report (startup report + Chrome capabilities) for bug reports.
+        _app.MapGet("/api/diagnostics", () => Results.Text(SystemDiagnostics.GetReportText(), "text/plain; charset=utf-8"));
 
         _app.MapGet("/api/providers", () =>
         {
@@ -176,7 +180,9 @@ public sealed class CharonServer : IAsyncDisposable
             _config.Save();
             TunersChanged?.Invoke();
             ConfigOrLineupChanged?.Invoke();
-            _log("[WebRemote] Updated configuration via Web Dashboard");
+            _log("[WebRemote] Updated configuration via Web Dashboard:");
+            foreach (string line in SystemDiagnostics.DescribeConfig(_config))
+                _log($"[WebRemote]   {line}");
             return Results.Ok(new { success = true });
         });
 
