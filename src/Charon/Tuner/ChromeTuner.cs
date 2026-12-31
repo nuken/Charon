@@ -41,7 +41,7 @@ public sealed class ChromeTuner
         return path;
     }
 
-    public Process? LaunchInteractiveLogin(string loginUrl, Action<string>? logCallback = null)
+    public Process? LaunchInteractiveLogin(string loginUrl, Action<string>? logCallback = null, Func<bool>? isServerIdle = null)
     {
         string primaryTunerProfile = GetTunerProfilePath(1);
         KillChromeProcessesForPortOrProfile(48601, primaryTunerProfile);
@@ -74,6 +74,11 @@ public sealed class ChromeTuner
                 {
                     await proc.WaitForExitAsync();
                     await Task.Delay(500);
+                    if (isServerIdle is not null && !isServerIdle())
+                    {
+                        logCallback?.Invoke("[Auth] Login window closed while a tuner is active — deferring sync to Tuners 2–4 until idle.");
+                        return;
+                    }
                     SyncMasterAuthToAllTuners(logCallback);
                 }
                 catch { }

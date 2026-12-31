@@ -188,6 +188,9 @@ public sealed class CharonServer : IAsyncDisposable
 
         _app.MapPost("/api/auth/login/{providerId}", (string providerId) =>
         {
+            if (!_activeTuners.IsEmpty)
+                return Results.Conflict(new { error = "Cannot open Provider Login while a stream or recording is active. Wait until all tuners are idle." });
+
             var provider = _providers.Providers.FirstOrDefault(p =>
                 string.Equals(p.Manifest.Id, providerId, StringComparison.OrdinalIgnoreCase));
 
@@ -195,12 +198,15 @@ public sealed class CharonServer : IAsyncDisposable
                 return Results.NotFound(new { error = "Provider not found." });
 
             _log($"[WebRemote] Launching interactive Chrome login window on host machine for {provider.Manifest.Name}...");
-            _tuner.LaunchInteractiveLogin(provider.Manifest.LoginUrl, _log);
+            _tuner.LaunchInteractiveLogin(provider.Manifest.LoginUrl, _log, () => _activeTuners.IsEmpty);
             return Results.Ok(new { success = true, message = $"Launched login window on host for {provider.Manifest.Name}." });
         });
 
         _app.MapPost("/api/auth/sync", () =>
         {
+            if (!_activeTuners.IsEmpty)
+                return Results.Conflict(new { error = "Cannot sync tuner profiles while a stream or recording is active. Wait until all tuners are idle." });
+
             _log("[WebRemote] Syncing Tuner 1 master profile across Tuners 2–4...");
             _tuner.SyncMasterAuthToAllTuners(_log);
             return Results.Ok(new { success = true, message = "Synced master auth profile to all tuners." });
@@ -769,7 +775,7 @@ async function triggerLogin() {
   if (!pId) return;
   const r = await fetch(`/api/auth/login/${pId}`, { method: 'POST' });
   const d = await r.json();
-  alert(d.message || 'Login launched on host');
+  alert(d.error || d.message || 'Login launched on host');
 }
 
 async function triggerScan() {
@@ -796,7 +802,7 @@ async function triggerScan() {
 async function syncAuth() {
   const r = await fetch('/api/auth/sync', { method: 'POST' });
   const d = await r.json();
-  alert(d.message);
+  alert(d.error || d.message);
 }
 
 async function loadLogs() {

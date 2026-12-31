@@ -815,9 +815,22 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
         var provider = GetSelectedProvider();
         if (provider is null) return;
 
+        if (_server.ActiveTuners.Count > 0)
+        {
+            string activeList = string.Join("\n• ", _server.ActiveTuners.Select(kv => $"Tuner {kv.Key}: {kv.Value}"));
+            AppendLog("[Auth] Blocked Provider Login because one or more tuners are currently active.");
+            MessageBox.Show(
+                $"Cannot open Provider Login while a stream or recording is active:\n\n• {activeList}\n\n" +
+                "Please wait until all tuners are idle before signing in to a provider.",
+                "Tuner Active",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
         AppendLog($"[Auth] Opening visible Chrome login window for {provider.Manifest.Name} ({provider.Manifest.LoginUrl})...");
         AppendLog("[Auth] Sign in to your account, verify video plays, and then close that Chrome window to sync your session across all 4 tuners.");
-        _tuner.LaunchInteractiveLogin(provider.Manifest.LoginUrl, AppendLog);
+        _tuner.LaunchInteractiveLogin(provider.Manifest.LoginUrl, AppendLog, () => _server.ActiveTuners.Count == 0);
     }
 
     private async void BtnScanLineup_Click(object sender, RoutedEventArgs e)
@@ -1049,7 +1062,16 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
         openItem.Click += (_, _) => RestoreFromTray();
 
         var syncItem = new MenuItem { Header = "Sync Tuner 1 Login to Tuners 2–4" };
-        syncItem.Click += (_, _) => _tuner.SyncMasterAuthToAllTuners(AppendLog);
+        syncItem.Click += (_, _) =>
+        {
+            if (_server.ActiveTuners.Count > 0)
+            {
+                AppendLog("[Auth] Skipped manual tuner sync because a tuner is currently active.");
+                ShowTrayBalloon("Tuner Active", "Wait until all tuners are idle before syncing profiles.", isWarning: true);
+                return;
+            }
+            _tuner.SyncMasterAuthToAllTuners(AppendLog);
+        };
 		
 		var healthItem = new MenuItem { Header = "Check Provider Sessions Now" };
         healthItem.Click += (_, _) => _ = _healthService.RunCheckNowAsync();
