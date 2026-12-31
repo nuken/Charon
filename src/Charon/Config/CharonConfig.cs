@@ -22,6 +22,11 @@ public class CharonConfig
     public string VideoBitrate { get; set; } = "8M";
     public int MaxConcurrentTuners { get; set; } = 2;
     public bool Enable1080p { get; set; } = false;
+    public int VideoBitrateMbps { get; set; } = 0; // 0 = Auto (8 Mbps @ 720p, 12 Mbps @ 1080p)
+
+    [JsonIgnore]
+    public int ResolvedVideoBitrateMbps =>
+        VideoBitrateMbps > 0 ? Math.Clamp(VideoBitrateMbps, 2, 20) : (Enable1080p ? 12 : 8);
     // Saved Channels DVR Server settings for Gracenote StationId resolution (blank on first run)
     public string ChannelsDvrIp { get; set; } = string.Empty;
     public int ChannelsDvrPort { get; set; } = 8089;
@@ -110,7 +115,7 @@ public class CharonConfig
 
         ResolvedLanIp = useAutoIp
             ? DetectLocalLanIp()
-            : LanIp.Trim();
+            : LanIp.Trim(); 
 
         // Give an exiting/updating instance a moment to release the saved port,
         // and never overwrite the user's saved Port in config.json on a temporary fallback.

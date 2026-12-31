@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Charon — Browser Tuner Bridge"
-        Width="980" Height="700"
+        Width="1200" Height="700"
         WindowStartupLocation="CenterScreen"
         Background="#18181B" Foreground="#F4F4F5">
     <Grid Margin="18"> 
@@ -91,6 +91,18 @@
                     <ComboBox x:Name="CmbResolution" Width="85" Height="28" Margin="0,0,16,0" SelectionChanged="Settings_Changed">
                         <ComboBoxItem Content="720p"/>
                         <ComboBoxItem Content="1080p"/>
+                    </ComboBox>
+					
+					<TextBlock Text="Bitrate:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="CmbBitrate" Width="88" Height="28" Margin="0,0,16,0" SelectionChanged="Settings_Changed"
+                              ToolTip="Auto uses 8 Mbps for 720p and 12 Mbps for 1080p.">
+                        <ComboBoxItem Content="Auto" Tag="0"/>
+                        <ComboBoxItem Content="4 Mbps" Tag="4"/>
+                        <ComboBoxItem Content="6 Mbps" Tag="6"/>
+                        <ComboBoxItem Content="8 Mbps" Tag="8"/>
+                        <ComboBoxItem Content="10 Mbps" Tag="10"/>
+                        <ComboBoxItem Content="12 Mbps" Tag="12"/>
+                        <ComboBoxItem Content="16 Mbps" Tag="16"/>
                     </ComboBox>
 
                     <TextBlock Text="Max Tuners:" VerticalAlignment="Center" Margin="0,0,8,0"/>

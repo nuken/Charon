@@ -27,7 +27,7 @@ public sealed class ChromeTuner
     private int WindowHeight => _config.Enable1080p ? 1112 : 752;
     private int ViewportWidth => _config.Enable1080p ? 1920 : 1280;
     private int ViewportHeight => _config.Enable1080p ? 1080 : 720;
-    private int VideoBitrate => _config.Enable1080p ? 12000000 : 8000000;
+    private int VideoBitrate => _config.ResolvedVideoBitrateMbps * 1_000_000;
 
     public ChromeTuner(CharonConfig config)
     {
