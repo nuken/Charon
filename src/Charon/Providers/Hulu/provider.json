@@ -1,7 +1,7 @@
 {
   "id": "hulu",
-  "name": "Hulu + Live TV",
-  "groupTitle": "Hulu + Live TV",
+  "name": "Hulu \u002B Live TV",
+  "groupTitle": "Hulu \u002B Live TV",
   "enabled": true,
   "loginUrl": "https://www.hulu.com/live",
   "tuneScriptDelayMs": 2000
