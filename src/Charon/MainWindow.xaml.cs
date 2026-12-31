@@ -116,6 +116,7 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
         TxtM3uUrl.Text = $"http://{_config.ResolvedLanIp}:{_config.ResolvedPort}/playlist.m3u";
 
         SelectComboItem(CmbResolution, _config.Enable1080p ? "1080p" : "720p");
+		SelectComboItem(CmbBitrate, _config.VideoBitrateMbps == 0 ? "Auto" : $"{_config.VideoBitrateMbps} Mbps");
         SelectComboItem(CmbMaxTuners, _config.MaxConcurrentTuners.ToString());
         SelectComboItem(CmbWindowMode, _config.WindowPlacement.ToString());
     }
@@ -971,6 +972,12 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
 
         if (CmbResolution.SelectedItem is ComboBoxItem resItem && resItem.Content is string res)
             _config.Enable1080p = res.Equals("1080p", StringComparison.OrdinalIgnoreCase);
+		
+		if (CmbBitrate.SelectedItem is ComboBoxItem brItem &&
+            int.TryParse(brItem.Tag?.ToString(), out int bitrateMbps))
+        {
+            _config.VideoBitrateMbps = bitrateMbps <= 0 ? 0 : Math.Clamp(bitrateMbps, 2, 20);
+        }
 
         if (CmbMaxTuners.SelectedItem is ComboBoxItem maxItem &&
             int.TryParse(maxItem.Content?.ToString(), out int maxTuners))
@@ -986,7 +993,10 @@ _server.ConfigOrLineupChanged += () => Dispatcher.InvokeAsync(() =>
 
         _config.Save();
         UpdateTunerStatus();
-        AppendLog($"[Config] Saved: Resolution={(_config.Enable1080p ? "1080p" : "720p")}, MaxTuners={_config.MaxConcurrentTuners}, WindowPlacement={_config.WindowPlacement}");
+        string bitrateLabel = _config.VideoBitrateMbps == 0
+            ? $"Auto ({_config.ResolvedVideoBitrateMbps} Mbps)"
+            : $"{_config.VideoBitrateMbps} Mbps";
+        AppendLog($"[Config] Saved: Resolution={(_config.Enable1080p ? "1080p" : "720p")}, Bitrate={bitrateLabel}, MaxTuners={_config.MaxConcurrentTuners}, WindowPlacement={_config.WindowPlacement}");
     }
 
     private void CustomCoords_LostFocus(object sender, RoutedEventArgs e)

@@ -143,6 +143,12 @@ public sealed class CharonServer : IAsyncDisposable
 
             if (root.TryGetProperty("enable1080p", out var resProp))
                 _config.Enable1080p = resProp.GetBoolean();
+			
+			if (root.TryGetProperty("videoBitrateMbps", out var brProp))
+            {
+                int mbps = brProp.GetInt32();
+                _config.VideoBitrateMbps = mbps <= 0 ? 0 : Math.Clamp(mbps, 2, 20);
+            }
 
             if (root.TryGetProperty("maxConcurrentTuners", out var tunersProp))
                 _config.MaxConcurrentTuners = Math.Clamp(tunersProp.GetInt32(), 1, 4);
@@ -345,6 +351,7 @@ public sealed class CharonServer : IAsyncDisposable
         playlistUrl = $"http://{_config.ResolvedLanIp}:{_config.ResolvedPort}/playlist.m3u",
         maxTuners = _config.MaxConcurrentTuners,
         enable1080p = _config.Enable1080p,
+		videoBitrateMbps = _config.VideoBitrateMbps,
         windowPlacement = _config.WindowPlacement.ToString(),
         customX = _config.CustomX,
         customY = _config.CustomY,
@@ -509,6 +516,18 @@ public sealed class CharonServer : IAsyncDisposable
         <option value="1080p">1080p</option>
       </select>
     </div>
+	<div>
+  <label>Bitrate:</label>
+  <select id="cmbBitrate" onchange="saveSettings()">
+    <option value="0">Auto</option>
+    <option value="4">4 Mbps</option>
+    <option value="6">6 Mbps</option>
+    <option value="8">8 Mbps</option>
+    <option value="10">10 Mbps</option>
+    <option value="12">12 Mbps</option>
+    <option value="16">16 Mbps</option>
+  </select>
+</div>
     <div>
       <label>Max Tuners:</label>
       <select id="cmbMaxTuners" onchange="saveSettings()">
@@ -607,6 +626,7 @@ async function loadStatus() {
     const d = await r.json();
     document.getElementById('m3uUrl').textContent = d.playlistUrl;
     document.getElementById('cmbRes').value = d.enable1080p ? '1080p' : '720p';
+	document.getElementById('cmbBitrate').value = String(d.videoBitrateMbps || 0);
     document.getElementById('cmbMaxTuners').value = d.maxTuners;
     document.getElementById('cmbWinMode').value = d.windowPlacement;
     if (document.activeElement.id !== 'txtX') document.getElementById('txtX').value = d.customX;
@@ -758,6 +778,7 @@ async function saveSettings() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       enable1080p: document.getElementById('cmbRes').value === '1080p',
+	  videoBitrateMbps: parseInt(document.getElementById('cmbBitrate').value) || 0,
       maxConcurrentTuners: parseInt(document.getElementById('cmbMaxTuners').value),
       windowPlacement: document.getElementById('cmbWinMode').value,
       customX: parseInt(document.getElementById('txtX').value) || -3200,
@@ -805,13 +826,26 @@ async function syncAuth() {
   alert(d.error || d.message);
 }
 
+let logsInitialized = false;
+
 async function loadLogs() {
   try {
     const r = await fetch('/api/logs');
     const lines = await r.json();
+    const text = lines.join('\n');
     const box = document.getElementById('logBox');
-    box.textContent = lines.join('\n');
-    box.scrollTop = box.scrollHeight;
+
+    if (box.textContent === text) return;
+
+    const atBottom = !logsInitialized ||
+      (box.scrollHeight - box.scrollTop - box.clientHeight) <= 24;
+
+    box.textContent = text;
+    logsInitialized = true;
+
+    if (atBottom) {
+      box.scrollTop = box.scrollHeight;
+    }
   } catch (e) {}
 }
 
