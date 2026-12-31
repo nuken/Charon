@@ -14,7 +14,12 @@ namespace Charon.Providers;
 public sealed class SessionHealthService : IAsyncDisposable
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
-
+    // TEMP DEV TESTING: provider IDs to skip during health checks
+    private static readonly HashSet<string> DevExcludedProviders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Add lowercase folder name to exclude health check.
+        // i.e. "hulu",
+    };
     private readonly CharonConfig _config;
     private readonly ProviderManager _providers;
     private readonly ChromeTuner _tuner;
@@ -129,6 +134,7 @@ private static void RestoreExtensionsNode(string prefsPath, JsonNode savedExtens
             // Only rotate through enabled providers that have at least one visible (non-hidden) channel
             var activeProviders = _providers.Providers
                 .Where(p => p.Manifest.Enabled &&
+                            !DevExcludedProviders.Contains(p.Manifest.Id) &&
                             !string.IsNullOrWhiteSpace(p.Manifest.LoginUrl) &&
                             p.Channels.Any(c => !c.IsHidden))
                 .ToList();

@@ -1,0 +1,22 @@
+html, body {
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  overflow: hidden !important;
+  background: #000 !important;
+  cursor: none !important;
+}
+
+/* Hulu's player controls and pause ads, and the "Ad" badge/countdown bar. Made invisible rather than
+   removed, so tune.js can still click their buttons. */
+#web-player-app .ControlsContainer,
+#web-player-app .AdUnitView,
+#web-player-app .PauseAd {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+ /* Hulu's rebuffering screen (black mask with a gray bar), shown while the video keeps playing */
+#web-player-app .loading-screen-container {
+  display: none !important;
+}
