@@ -699,7 +699,40 @@ public sealed class ChromeTuner
                 if (recoveryAttempts == 0)
                     ProbeChromeInBackground();
 				
-				await Task.Delay(Timeout.Infinite, ct);
+				// Startup playback watchdog: catches stuck black screens / infinite spinners (e.g. ESPN)
+                // where MediaRecorder is sending frames, but the page's <video> never actually started playing.
+                if (isStreamActive())
+                {
+                    const int maxPlaybackRetries = 2;
+                    for (int retry = 0; retry <= maxPlaybackRetries; retry++)
+                    {
+                        double targetSec = retry == 0 ? 20.0 : startupWatch.Elapsed.TotalSeconds + 15.0;
+                        while (startupWatch.Elapsed.TotalSeconds < targetSec)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            await Task.Delay(1000, ct);
+                            if (await CheckIfVideoPlayingAsync(ws, msgId++, ct))
+                                goto PlaybackVerified;
+                        }
+
+                        if (await CheckIfVideoPlayingAsync(ws, msgId++, ct))
+                            break;
+
+                        if (retry < maxPlaybackRetries)
+                        {
+                            logCallback?.Invoke($"[Tuner {tunerId}] No active video playback detected at +{startupWatch.Elapsed.TotalSeconds:F1}s — reloading tab (retry {retry + 1}/{maxPlaybackRetries})...");
+                            await SendCdpCommandAsync(ws, msgId++, "Page.reload", new { ignoreCache = false }, ct);
+                            await Task.Delay(2000, ct);
+                        }
+                        else
+                        {
+                            logCallback?.Invoke($"[Tuner {tunerId}] Warning: still no active video playback at +{startupWatch.Elapsed.TotalSeconds:F1}s after {maxPlaybackRetries} reload(s).");
+                        }
+                    }
+                }
+
+            PlaybackVerified:
+                await Task.Delay(Timeout.Infinite, ct);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -735,6 +768,43 @@ public sealed class ChromeTuner
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(200);
+            byte[] buf = new byte[8192];
+            while (ws.State == WebSocketState.Open)
+            {
+                var res = await ws.ReceiveAsync(buf, timeoutCts.Token);
+                string json = Encoding.UTF8.GetString(buf, 0, res.Count);
+                if (json.Contains($"\"id\":{id}", StringComparison.Ordinal))
+                {
+                    return json.Contains("\"value\":true", StringComparison.Ordinal);
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+	
+	private static async Task<bool> CheckIfVideoPlayingAsync(ClientWebSocket ws, int id, CancellationToken ct)
+    {
+        try
+        {
+            const string expr = """
+            (function() {
+              const queryAllDeep = (selector, root = document) => {
+                const results = Array.from(root.querySelectorAll(selector));
+                for (const el of root.querySelectorAll('*')) {
+                  if (el.shadowRoot) results.push(...queryAllDeep(selector, el.shadowRoot));
+                }
+                return results;
+              };
+              const videos = queryAllDeep('video');
+              return videos.some(v => !v.paused && v.readyState >= 2 && v.videoWidth > 0 && v.currentTime > 0.5);
+            })()
+            """;
+
+            await SendCdpCommandAsync(ws, id, "Runtime.evaluate", new { expression = expr, returnByValue = true }, ct);
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(500);
             byte[] buf = new byte[8192];
             while (ws.State == WebSocketState.Open)
             {
@@ -793,7 +863,7 @@ public sealed class ChromeTuner
 
         string exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Charon.exe");
         DateTime buildUtc = File.Exists(exePath) ? File.GetLastWriteTimeUtc(exePath) : DateTime.UtcNow;
-        string extVersion = $"46.{buildUtc.Month * 100 + buildUtc.Day}.{buildUtc.Hour * 100 + buildUtc.Minute}.{buildUtc.Second}";
+        string extVersion = $"47.{buildUtc.Month * 100 + buildUtc.Day}.{buildUtc.Hour * 100 + buildUtc.Minute}.{buildUtc.Second}";
 
         string keyFile = Path.Combine(baseExtDir, "rsa_spki_v20.b64");
         byte[] spkiBytes;
